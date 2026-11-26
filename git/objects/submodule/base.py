@@ -71,7 +71,7 @@ from .util import (
 from git.types import TBD, Commit_ish, PathLike
 
 if TYPE_CHECKING:
-    from git.index import IndexFile
+    from git.index import IndexEntry, IndexFile
     from git.objects.commit import Commit
     from git.refs import Head
     from git.repo import Repo
@@ -2021,6 +2021,10 @@ class Submodule(IndexObject, TraversableIterableObj):
 
         native = _backend.submodule_config(parser._file_or_files)
         sections = parser.sections() if native is NotImplemented else [sm_section(name) for name in native]
+        # Both repository lookups below are the same for every section, so read each
+        # of them at most once instead of once per section.
+        entries: Union[Mapping[Tuple[PathLike, int], "IndexEntry"], None] = None
+        head_commit: Union["Commit", None] = None
         for sms in sections:
             n = sm_name(sms)
             if native is NotImplemented:
@@ -2032,20 +2036,19 @@ class Submodule(IndexObject, TraversableIterableObj):
                 b = native[n].get(cls.k_head_option, cls.k_head_default)
 
             # Get the binsha.
-            index = repo.index
             try:
                 rt = pc.tree  # Root tree
                 sm = rt[p]
             except KeyError:
-                # Try the index, maybe it was just added.
-                try:
-                    entry = index.entry(p)
-                    sm = Submodule(repo, entry.binsha, entry.mode, entry.path)
-                except KeyError:
+                # Try the index, maybe it was just added. One read serves every section.
+                if entries is None:
+                    entries = repo.index.entries
+                entry = entries.get((p, 0))
+                if entry is None:
                     # The submodule doesn't exist, probably it wasn't removed from the
                     # .gitmodules file.
                     continue
-                # END handle keyerror
+                sm = Submodule(repo, entry.binsha, entry.mode, entry.path)
             # END handle critical error
 
             # Make sure we are looking at a submodule object.
@@ -2054,7 +2057,9 @@ class Submodule(IndexObject, TraversableIterableObj):
 
             # Fill in remaining info - saves time as it doesn't have to be parsed again.
             sm._name = n
-            if pc != repo.commit():
+            if head_commit is None:
+                head_commit = repo.commit()
+            if pc != head_commit:
                 sm._parent_commit = pc
             # END set only if not most recent!
             sm._branch_path = git.Head.to_full_path(b)

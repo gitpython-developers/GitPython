@@ -6,6 +6,7 @@ from io import BytesIO
 import os
 import os.path as osp
 from pathlib import Path, PurePosixPath
+import re
 import shutil
 import sys
 from types import SimpleNamespace
@@ -79,6 +80,35 @@ def test_submodule_configuration_preserves_non_utf8_bytes(scenario, name):
             "url-\udcfd",
             "refs/heads/branch-\udcfc",
         )
+
+
+def _backend_operations():
+    """Count repository operations, whichever backend carries them out."""
+    return sum(git._backend.statistics().values())
+
+
+@pytest.mark.parametrize("location", ["in-tree", "in-index", "absent"])
+def test_listing_submodules_queries_the_repository_once(location):
+    with fixture_repo("submodule-many.sh", write=True) as repo:
+        config = Path(repo.working_tree_dir, ".gitmodules")
+        sections = re.findall(r"\[submodule[^[]*", config.read_text())
+        assert len(sections) == 12
+        paths = ["module%02d" % index for index in range(len(sections))]
+        if location != "in-tree":
+            paths = ["%s/%s" % (location, path) for path in paths]
+            sections = [section.replace("path = module", "path = %s/module" % location) for section in sections]
+        if location == "in-index":
+            specs = ["160000,%s,%s" % (repo.head.commit.hexsha, path) for path in paths]
+            repo.git.update_index("--add", *[argument for spec in specs for argument in ("--cacheinfo", spec)])
+
+        def list_submodules(count):
+            config.write_text("".join(sections[:count]))
+            before = _backend_operations()
+            assert len(repo.submodules) == (0 if location == "absent" else count)
+            return _backend_operations() - before
+
+        list_submodules(1)  # Warm the caches a first listing fills.
+        assert list_submodules(12) == list_submodules(1)
 
 
 @pytest.mark.skipif(git._backend.name != "gix", reason="requires the native backend")
