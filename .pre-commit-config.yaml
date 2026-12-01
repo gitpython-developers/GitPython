@@ -2,7 +2,7 @@ exclude: ^(?:gitdb|smmap)/
 
 repos:
 - repo: https://github.com/astral-sh/ruff-pre-commit
-  rev: v0.17.2
+  rev: v0.17.6
   hooks:
   - id: ruff-check
     args: ["--fix"]
