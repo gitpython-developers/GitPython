@@ -251,7 +251,9 @@ class PushInfo(IterableObj):
     ) -> "PushInfo":
         """Create a new :class:`PushInfo` instance as parsed from line which is expected
         to be like refs/heads/master:refs/heads/master 05d2687..1d0568e as bytes."""
-        control_character, from_to, summary = line.split("\t", 3)
+        # The summary is the final field. Git appends the remote's own message
+        # to it, and that message may itself contain tabs.
+        control_character, from_to, summary = line.split("\t", 2)
         flags = 0
 
         # Control character handling

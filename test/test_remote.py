@@ -740,6 +740,17 @@ class TestRemote(TestBase):
         with self.assertRaises(ValueError):
             FetchInfo._from_line(self.rorepo, "= [up to date] master -> ambiguous")
 
+    def test_push_info_remote_message_with_tabs(self):
+        # Git appends the remote's own rejection message to the summary field,
+        # and a server may put tabs in it. The summary is the last field.
+        line = "!\t:refs/heads/victim\t[remote rejected] (forbidden\tby\tpolicy)"
+        info = PushInfo._from_line(Remote(self.rorepo, "origin"), line)
+        self.assertTrue(info.flags & PushInfo.ERROR)
+        self.assertTrue(info.flags & PushInfo.REMOTE_REJECTED)
+        self.assertIsNone(info.local_ref)
+        self.assertEqual(info.remote_ref_string, "refs/heads/victim")
+        self.assertEqual(info.summary, "[remote rejected] (forbidden\tby\tpolicy)")
+
     def test_uncommon_branch_names(self):
         lines = fixture("uncommon_branch_prefix_stderr").decode("ascii").splitlines()
         results = [FetchInfo._from_line(self.rorepo, line, ["+refs/pull/*:refs/heads/pull/*"]) for line in lines]

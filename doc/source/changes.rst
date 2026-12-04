@@ -124,6 +124,10 @@ API changes
   such as a commit hash or ``HEAD~1``. Their ``PushInfo.local_ref`` is ``None``,
   and the new ``PushInfo.local_hash`` holds the hash reported by Git or
   resolved from an explicit source before the push, when available.
+* ``Remote.push()`` no longer drops the result for a reference whose rejection
+  message contains a tab. Git appends the message the remote reported to the
+  summary field of its porcelain status line, so such a reference vanished from
+  the returned ``PushInfoList`` instead of reporting ``PushInfo.ERROR``.
 * ``GitCmdObjectDB`` no longer inherits ``LooseObjectDB``. Its object reads,
   writes, existence checks, and enumeration use Git, including packed objects.
   Precompressed input streams and custom object-output writers are unsupported.
