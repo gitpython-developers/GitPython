@@ -6,7 +6,7 @@ from unittest import mock
 
 import pytest
 
-from git import FetchInfo, Repo, _backend
+from git import FetchInfo, PushInfo, Repo, _backend
 from git.objects.submodule.util import sm_section
 from test.lib.fixtures import writable_fixture
 
@@ -15,6 +15,23 @@ from test.lib.fixtures import writable_fixture
 def remote_fixture(request):
     with writable_fixture("remote-cli.sh", *request.param) as temporary:
         yield temporary.path().resolve()
+
+
+@pytest.mark.parametrize("remote_fixture", [("push-tab-source",)], indirect=True)
+def test_push_tree_path_with_tab(remote_fixture):
+    path = "guide\t[draft].txt"
+    destination = "refs/tags/snapshot"
+    with Repo(remote_fixture / "source") as source, Repo(remote_fixture / "receiver") as receiver:
+        expected = (source.head.commit.tree / path).hexsha
+
+        (info,) = source.remote().push(f"HEAD:{path}:{destination}")
+
+        assert receiver.tags.snapshot.object.hexsha == expected
+        assert info.remote_ref_string == destination
+        assert info.local_ref is None
+        assert info.local_hash == expected
+        assert info.flags == PushInfo.NEW_TAG
+        assert info.summary.rstrip("\n") == "[new tag]"
 
 
 @pytest.mark.parametrize("remote_fixture", [("push-mirror", obj) for obj in ("sha1", "sha256")], indirect=True)
