@@ -176,6 +176,7 @@ class PushInfo(IterableObj):
 
     # git check-ref-format rejects these in ref names; revisions use them.
     _re_revision_syntax = re.compile(r"[~^]|@\{")
+    _re_destination_field = re.compile(r":[^:\t]+\t")
 
     def __init__(
         self,
@@ -251,7 +252,7 @@ class PushInfo(IterableObj):
     ) -> "PushInfo":
         """Create a new :class:`PushInfo` instance as parsed from line which is expected
         to be like refs/heads/master:refs/heads/master 05d2687..1d0568e as bytes."""
-        control_character, from_to, summary = line.split("\t", 3)
+        control_character, status = line.split("\t", 1)
         flags = 0
 
         # Control character handling
@@ -260,6 +261,15 @@ class PushInfo(IterableObj):
         except KeyError as e:
             raise ValueError("Control character %r unknown as parsed from line %r" % (control_character, line)) from e
         # END handle control character
+
+        # Git prints revision sources verbatim, and remote summary messages can
+        # also contain tabs. Match the requested source before moving the separator.
+        summary_start = status.index("\t")
+        if sources:
+            for destination in cls._re_destination_field.finditer(status, summary_start + 1):
+                if status[: destination.start()] in sources:
+                    summary_start = destination.end() - 1
+        from_to, summary = status[:summary_start], status[summary_start + 1 :]
 
         # from_to handling
         from_ref_string, to_ref_string = from_to.rsplit(":", 1)
@@ -275,17 +285,17 @@ class PushInfo(IterableObj):
         old_commit: Optional[str] = None
         new_sha: Optional[str] = None
         if summary.startswith("["):
-            if "[rejected]" in summary:
+            if summary.startswith("[rejected]"):
                 flags |= cls.REJECTED
-            elif "[remote rejected]" in summary:
+            elif summary.startswith("[remote rejected]"):
                 flags |= cls.REMOTE_REJECTED
-            elif "[remote failure]" in summary:
+            elif summary.startswith("[remote failure]"):
                 flags |= cls.REMOTE_FAILURE
-            elif "[no match]" in summary:
+            elif summary.startswith("[no match]"):
                 flags |= cls.ERROR
-            elif "[new tag]" in summary:
+            elif summary.startswith("[new tag]"):
                 flags |= cls.NEW_TAG
-            elif "[new branch]" in summary:
+            elif summary.startswith("[new branch]"):
                 flags |= cls.NEW_HEAD
             # `uptodate` encoded in control character
         else:

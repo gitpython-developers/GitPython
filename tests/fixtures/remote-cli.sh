@@ -4,6 +4,14 @@ set -eu
 git init --initial-branch=main --object-format="${2:-sha1}" --ref-format="${3:-files}" source
 git -C source commit --allow-empty -m first
 case "$1" in
+    push-tab-source)
+        git clone --bare source receiver
+        git -C source remote add origin ../receiver
+        blob=$(printf 'draft\n' | git -C source hash-object -w --stdin)
+        tree=$(printf '100644 blob %s\tguide\t[draft].txt\0' "$blob" | git -C source mktree -z)
+        commit=$(git -C source commit-tree "$tree" -p HEAD -m draft)
+        git -C source update-ref refs/heads/main "$commit"
+        ;;
     push-mirror)
         git clone --bare source mirror
         git -C source commit --allow-empty -m second

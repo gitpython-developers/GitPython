@@ -740,6 +740,21 @@ class TestRemote(TestBase):
         with self.assertRaises(ValueError):
             FetchInfo._from_line(self.rorepo, "= [up to date] master -> ambiguous")
 
+    def test_push_info_remote_message_with_tabs(self):
+        # The remote's reason may include tabs and text that looks like a status label.
+        remote = Remote(self.rorepo, "origin")
+        for summary in (
+            "[remote rejected] (forbidden\tby\tpolicy)",
+            "[remote rejected] (policy\t[rejected])",
+        ):
+            with self.subTest(summary=summary):
+                line = f"!\t:refs/heads/victim\t{summary}"
+                info = PushInfo._from_line(remote, line)
+                self.assertEqual(info.flags, PushInfo.ERROR | PushInfo.REMOTE_REJECTED)
+                self.assertIsNone(info.local_ref)
+                self.assertEqual(info.remote_ref_string, "refs/heads/victim")
+                self.assertEqual(info.summary, summary)
+
     def test_uncommon_branch_names(self):
         lines = fixture("uncommon_branch_prefix_stderr").decode("ascii").splitlines()
         results = [FetchInfo._from_line(self.rorepo, line, ["+refs/pull/*:refs/heads/pull/*"]) for line in lines]
