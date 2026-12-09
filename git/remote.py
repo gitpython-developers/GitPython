@@ -535,22 +535,9 @@ class Remote(LazyMixin, IterableObj):
 
     _id_attribute_ = "name"
 
-    unsafe_git_fetch_options = [
-        # This option allows users to execute arbitrary commands.
-        # https://git-scm.com/docs/git-fetch#Documentation/git-fetch.txt---upload-packltupload-packgt
-        "--upload-pack",
-    ]
-    unsafe_git_pull_options = [
-        # This option allows users to execute arbitrary commands.
-        # https://git-scm.com/docs/git-pull#Documentation/git-pull.txt---upload-packltupload-packgt
-        "--upload-pack"
-    ]
-    unsafe_git_push_options = [
-        # This option allows users to execute arbitrary commands.
-        # https://git-scm.com/docs/git-push#Documentation/git-push.txt---execltgit-receive-packgt
-        "--receive-pack",
-        "--exec",
-    ]
+    unsafe_git_fetch_options = Git._unsafe_command_options["fetch"]
+    unsafe_git_pull_options = Git._unsafe_command_options["pull"]
+    unsafe_git_push_options = Git._unsafe_command_options["push"]
 
     url: str  # Obtained dynamically from _config_reader. See __getattr__ below.
     """The URL configured for the remote."""
@@ -858,14 +845,11 @@ class Remote(LazyMixin, IterableObj):
         """
         # Like pull, remote update forwards operands to fetch without `--`.
         Git._check_operand(self.name, "remote name")
-        if not allow_unsafe_options:
-            Git.check_unsafe_options(
-                options=Git._option_candidates([], kwargs),
-                unsafe_options=self.unsafe_git_fetch_options,
-            )
         scmd = "update"
         kwargs["insert_kwargs_after"] = scmd
-        self.repo.git._call_process_safe("remote", scmd, "--", self.name, _allow_network=True, **kwargs)
+        self.repo.git._call_process_safe(
+            "remote", scmd, "--", self.name, _allow_network=True, allow_unsafe_options=allow_unsafe_options, **kwargs
+        )
         return self
 
     def _get_fetch_info_from_stderr(
@@ -1092,12 +1076,6 @@ class Remote(LazyMixin, IterableObj):
         if not allow_unsafe_protocols:
             self.repo.git._check_unsafe_protocols_in_args([self, *args], kwargs)
 
-        if not allow_unsafe_options:
-            Git.check_unsafe_options(
-                options=Git._option_candidates([], kwargs),
-                unsafe_options=self.unsafe_git_fetch_options,
-            )
-
         proc = self.repo.git._call_process_safe(
             "fetch",
             "--",
@@ -1109,6 +1087,7 @@ class Remote(LazyMixin, IterableObj):
             v=bool(verbose),
             _allow_network=True,
             _config=("fetch.output=full", "core.abbrev=no"),
+            allow_unsafe_options=allow_unsafe_options,
             **kwargs,
         )
         res = self._get_fetch_info_from_stderr(
@@ -1167,12 +1146,6 @@ class Remote(LazyMixin, IterableObj):
         if not allow_unsafe_protocols:
             self.repo.git._check_unsafe_protocols_in_args([self, *refspec], kwargs)
 
-        if not allow_unsafe_options:
-            Git.check_unsafe_options(
-                options=Git._option_candidates([], kwargs),
-                unsafe_options=self.unsafe_git_pull_options,
-            )
-
         proc = self.repo.git._call_process_safe(
             "pull",
             "--",
@@ -1184,6 +1157,7 @@ class Remote(LazyMixin, IterableObj):
             v=True,
             _allow_network=True,
             _config=("fetch.output=full", "core.abbrev=no"),
+            allow_unsafe_options=allow_unsafe_options,
             **kwargs,
         )
         res = self._get_fetch_info_from_stderr(
@@ -1255,12 +1229,7 @@ class Remote(LazyMixin, IterableObj):
         if not allow_unsafe_protocols:
             self.repo.git._check_unsafe_protocols_in_args([self, *refspec], kwargs)
 
-        if not allow_unsafe_options:
-            Git.check_unsafe_options(
-                options=Git._option_candidates([], kwargs),
-                unsafe_options=self.unsafe_git_push_options,
-            )
-
+        self.repo.git._check_command_options("push", kwargs=kwargs, allow_unsafe_options=allow_unsafe_options)
         env = kwargs.get("env") or {}
         sources = self._push_sources(refspec, env)
         proc = self.repo.git._call_process_safe(
@@ -1270,6 +1239,7 @@ class Remote(LazyMixin, IterableObj):
             refspec,
             porcelain=True,
             _allow_network=True,
+            allow_unsafe_options=allow_unsafe_options,
             as_process=True,
             universal_newlines=True,
             kill_after_timeout=kill_after_timeout,

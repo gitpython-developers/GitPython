@@ -27,7 +27,7 @@ from git.compat import defenc, safe_decode
 from git.cmd import Git
 import git.diff as git_diff
 from git.exc import CheckoutError, GitCommandError, GitError, InvalidGitRepositoryError, UnmergedEntriesError
-from git.objects import Blob, Commit, Object, Submodule, Tree
+from git.objects import Blob, Commit, Submodule, Tree
 from git.util import (
     Actor,
     LazyMixin,
@@ -95,8 +95,8 @@ class IndexFile(LazyMixin, git_diff.Diffable):
     entry records returned by queries are immutable, transient views.
     """
 
-    unsafe_git_checkout_index_options = ["--prefix"]
-    unsafe_git_read_tree_options = ["--index-output"]
+    unsafe_git_checkout_index_options = Git._unsafe_command_options["checkout-index"]
+    unsafe_git_read_tree_options = Git._unsafe_command_options["read-tree"]
 
     __slots__ = ("repo", "_file_path", "_data", "_split_index")
 
@@ -341,11 +341,6 @@ class IndexFile(LazyMixin, git_diff.Diffable):
             yourself, you have to commit the changed index (or make a valid tree from
             it) and retry with a three-way :meth:`index.from_tree <from_tree>` call.
         """
-        if not allow_unsafe_options:
-            Git.check_unsafe_options(
-                options=Git._option_candidates([base, rhs]),
-                unsafe_options=self.unsafe_git_read_tree_options,
-            )
 
         # -i : ignore working tree status
         # --aggressive : handle more merge cases
@@ -356,7 +351,9 @@ class IndexFile(LazyMixin, git_diff.Diffable):
         args.append(self._tree_oid(rhs))
 
         with self._materialized_index() as path:
-            self.repo.git._call_process_safe("read_tree", args, env={"GIT_INDEX_FILE": path})
+            self.repo.git._call_process_safe(
+                "read_tree", args, env={"GIT_INDEX_FILE": path}, allow_unsafe_options=allow_unsafe_options
+            )
             self._accept_index(path, True)
         return self
 
@@ -432,12 +429,7 @@ class IndexFile(LazyMixin, git_diff.Diffable):
         if len(treeish) == 0 or len(treeish) > 3:
             raise ValueError("Please specify between 1 and 3 treeish, got %i" % len(treeish))
 
-        if not allow_unsafe_options:
-            Git.check_unsafe_options(
-                options=Git._option_candidates(treeish, kwargs),
-                unsafe_options=cls.unsafe_git_read_tree_options,
-            )
-
+        repo.git._check_command_options("read_tree", kwargs=kwargs, allow_unsafe_options=allow_unsafe_options)
         if set(kwargs) - {"trivial", "aggressive", "verbose"}:
             raise ValueError("Unsupported read-tree options")
         with tempfile.TemporaryDirectory(prefix="gitpython-merge-") as directory:
@@ -446,7 +438,9 @@ class IndexFile(LazyMixin, git_diff.Diffable):
             args = [index._tree_oid(tree) for tree in treeish]
             if len(args) > 1:
                 args[:0] = ["--reset", "--aggressive", "-i"]
-            repo.git._call_process_safe("read_tree", *args, env={"GIT_INDEX_FILE": path}, **kwargs)
+            repo.git._call_process_safe(
+                "read_tree", *args, env={"GIT_INDEX_FILE": path}, allow_unsafe_options=allow_unsafe_options, **kwargs
+            )
             index._accept_index(path, False)
             return index
 
@@ -1100,11 +1094,7 @@ class IndexFile(LazyMixin, git_diff.Diffable):
             This is interesting to know in case you have provided a directory or globs.
             Paths are relative to the repository.
         """
-        if not allow_unsafe_options:
-            Git.check_unsafe_options(
-                options=Git._option_candidates([], kwargs),
-                unsafe_options=Git.unsafe_git_pathspec_from_file_options,
-            )
+        self.repo.git._check_command_options("rm", kwargs=kwargs, allow_unsafe_options=allow_unsafe_options)
         if working_tree and not write:
             raise ValueError("Working-tree removal cannot be deferred")
         args = []
@@ -1125,7 +1115,7 @@ class IndexFile(LazyMixin, git_diff.Diffable):
         ]
         with self._materialized_index() as path:
             removed_paths = self.repo.git._call_process_safe(
-                "rm", args, paths, env={"GIT_INDEX_FILE": path}, **kwargs
+                "rm", args, paths, env={"GIT_INDEX_FILE": path}, allow_unsafe_options=allow_unsafe_options, **kwargs
             ).splitlines()
             self._accept_index(path, write)
 
@@ -1179,12 +1169,8 @@ class IndexFile(LazyMixin, git_diff.Diffable):
         :raise git.exc.GitCommandError:
             If git could not handle your request.
         """
-        if not allow_unsafe_options:
-            Git.check_unsafe_options(
-                options=Git._option_candidates([], kwargs),
-                unsafe_options=Git.unsafe_git_pathspec_from_file_options,
-            )
         args = []
+        self.repo.git._check_command_options("mv", kwargs=kwargs, allow_unsafe_options=allow_unsafe_options)
         if skip_errors:
             args.append("-k")
         args.append("--")
@@ -1201,7 +1187,7 @@ class IndexFile(LazyMixin, git_diff.Diffable):
             # (for later output).
             out = []
             mvlines = self.repo.git._call_process_safe(
-                "mv", args, paths, env={"GIT_INDEX_FILE": path}, **kwargs
+                "mv", args, paths, env={"GIT_INDEX_FILE": path}, allow_unsafe_options=allow_unsafe_options, **kwargs
             ).splitlines()
 
             # Parse result - first 0:n/2 lines are 'checking ', the remaining ones are the
@@ -1222,7 +1208,9 @@ class IndexFile(LazyMixin, git_diff.Diffable):
 
             # Now apply the actual operation.
             kwargs.pop("dry_run")
-            self.repo.git._call_process_safe("mv", args, paths, env={"GIT_INDEX_FILE": path}, **kwargs)
+            self.repo.git._call_process_safe(
+                "mv", args, paths, env={"GIT_INDEX_FILE": path}, allow_unsafe_options=allow_unsafe_options, **kwargs
+            )
 
             self._accept_index(path, True)
             return out
@@ -1382,12 +1370,8 @@ class IndexFile(LazyMixin, git_diff.Diffable):
             i.e. if you want :manpage:`git-checkout(1)`-like behaviour, use
             ``head.checkout`` instead of ``index.checkout``.
         """
-        if not allow_unsafe_options:
-            Git.check_unsafe_options(
-                options=Git._option_candidates([], kwargs),
-                unsafe_options=self.unsafe_git_checkout_index_options,
-            )
 
+        self.repo.git._check_command_options("checkout_index", kwargs=kwargs, allow_unsafe_options=allow_unsafe_options)
         args = ["--index", "-z"]
         if force:
             args.append("--force")
@@ -1461,7 +1445,9 @@ class IndexFile(LazyMixin, git_diff.Diffable):
                 args.append("--all")
                 kwargs["as_process"] = 1
                 fprogress(None, False, None)
-                proc = self.repo.git._call_process_safe("checkout_index", *args, **kwargs)
+                proc = self.repo.git._call_process_safe(
+                    "checkout_index", *args, allow_unsafe_options=allow_unsafe_options, **kwargs
+                )
                 proc.wait()
                 fprogress(None, True, None)
                 rval_iter = (e.path for e in iter(entries))
@@ -1479,7 +1465,9 @@ class IndexFile(LazyMixin, git_diff.Diffable):
                 args.append("--stdin")
                 kwargs["as_process"] = True
                 kwargs["istream"] = subprocess.PIPE
-                proc = self.repo.git._call_process_safe("checkout_index", args, **kwargs)
+                proc = self.repo.git._call_process_safe(
+                    "checkout_index", args, allow_unsafe_options=allow_unsafe_options, **kwargs
+                )
 
                 # FIXME: Reading from GIL!
                 def make_exc() -> GitCommandError:
@@ -1639,12 +1627,6 @@ class IndexFile(LazyMixin, git_diff.Diffable):
         :note:
             Uses the current pending or published index, including alternate indexes.
         """
-        if not allow_unsafe_options:
-            Git.check_unsafe_options(
-                options=Git._option_candidates([other], kwargs),
-                unsafe_options=self.repo.unsafe_git_diff_options,
-                clusterable_short_options="46abceflmnpqrstuvwzBCDMNRW",
-            )
 
         if self._data is not None:
             with self._materialized_index() as path:
@@ -1657,6 +1639,7 @@ class IndexFile(LazyMixin, git_diff.Diffable):
         kwargs["env"] = {"GIT_INDEX_FILE": osp.abspath(self.path)}
         # Index against index is always empty.
         if other is self.INDEX:
+            self.repo.git._check_command_options("diff", kwargs=kwargs, allow_unsafe_options=allow_unsafe_options)
             return git_diff.DiffIndex()
 
         if other == git_diff.NULL_TREE or other == git_diff.NULL_TREE_SHA:
@@ -1690,7 +1673,7 @@ class IndexFile(LazyMixin, git_diff.Diffable):
             kwargs["as_process"] = True
             if create_patch:
                 kwargs["_config"] = ["diff.mnemonicPrefix=false"]
-            proc = self.repo.git._call_process_safe("diff", *args, **kwargs)
+            proc = self.repo.git._call_process_safe("diff", *args, allow_unsafe_options=allow_unsafe_options, **kwargs)
 
             diff_method = (
                 git_diff.Diff._index_from_patch_format if create_patch else git_diff.Diff._index_from_raw_format
@@ -1703,15 +1686,14 @@ class IndexFile(LazyMixin, git_diff.Diffable):
         # Index against anything but None is a reverse diff with the respective item.
         # Handle existing -R flags properly.
         # Transform strings to the object so that we can call diff on it.
-        if isinstance(other, str):
-            other = self.repo.rev_parse(other)
+        target = self.repo.rev_parse(Git._check_revision(other)) if isinstance(other, str) else other
         # END object conversion
 
-        if isinstance(other, Object):  # For Tree or Commit.
+        if isinstance(target, (Tree, Commit)):
             # Invert the existing R flag.
             cur_val = kwargs.get("R", False)
             kwargs["R"] = not cur_val
-            return other.diff(
+            return target.diff(
                 self.INDEX,
                 paths,
                 create_patch,
@@ -1721,8 +1703,8 @@ class IndexFile(LazyMixin, git_diff.Diffable):
         # END diff against other item handling
 
         # If other is not None here, something is wrong.
-        if other is not None:
-            raise ValueError("other must be None, Diffable.INDEX, a Tree or Commit, was %r" % other)
+        if target is not None:
+            raise ValueError("other must be None, Diffable.INDEX, a Tree or Commit, was %r" % target)
 
         # Diff against working copy - can be handled by superclass natively.
-        return super().diff(other, paths, create_patch, allow_unsafe_options=allow_unsafe_options, **kwargs)
+        return super().diff(target, paths, create_patch, allow_unsafe_options=allow_unsafe_options, **kwargs)

@@ -144,84 +144,12 @@ class Repo:
     re_author_committer_start = re.compile(r"^(author|committer)")
     re_tab_full_line = re.compile(r"^\t(.*)$")
 
-    unsafe_git_init_options = [
-        # Can install hooks that execute during later Git commands:
-        "--template",
-        # Redirects the repository metadata to a caller-controlled path:
-        "--separate-git-dir",
-    ]
-    """Options to :manpage:`git-init(1)` that permit unsafe code execution or I/O."""
-
-    unsafe_git_clone_options = [
-        # Executes arbitrary commands:
-        "--upload-pack",
-        "-u",
-        # Can override configuration variables that execute arbitrary commands:
-        "--config",
-        "-c",
-        # Can install hooks that execute during clone:
-        "--template",
-        # Redirects the repository metadata to a caller-controlled path:
-        "--separate-git-dir",
-        # Fetches from an additional caller-controlled URI:
-        "--bundle-uri",
-        # Reads objects from a caller-controlled local repository:
-        "--reference",
-        "--reference-if-able",
-    ]
-    """Options to :manpage:`git-clone(1)` that permit unsafe command execution or I/O.
-
-    The ``--upload-pack``/``-u`` option allows users to execute arbitrary commands
-    directly:
-    https://git-scm.com/docs/git-clone#Documentation/git-clone.txt---upload-packltupload-packgt
-
-    The ``--config``/``-c`` option allows users to override configuration variables like
-    ``protocol.allow`` and ``core.gitProxy`` to execute arbitrary commands:
-    https://git-scm.com/docs/git-clone#Documentation/git-clone.txt---configltkeygtltvaluegt
-
-    The ``--template`` option can install hooks that execute during clone:
-    https://git-scm.com/docs/git-clone#Documentation/git-clone.txt---templatetemplate-directory
-
-    The ``--bundle-uri`` option fetches from an additional URI before fetching from the
-    clone URL. An untrusted value can therefore make Git access local files or
-    unintended network resources:
-    https://git-scm.com/docs/git-clone#Documentation/git-clone.txt---bundle-uriuri
-    """
-
-    unsafe_git_archive_options = [
-        # Allows arbitrary command execution through the remote git-upload-archive command.
-        "--exec",
-        # Writes output to a caller-controlled filesystem path.
-        "--output",
-        "-o",
-        # Reads from a caller-controlled filesystem path:
-        "--add-file",
-        # Injects a caller-controlled path and contents:
-        "--add-virtual-file",
-    ]
-
-    unsafe_git_revision_options = [
-        # This option allows output to be written to arbitrary files before revision parsing.
-        "--output",
-        "-o",
-    ]
-
-    unsafe_git_blame_options = unsafe_git_revision_options + [
-        # Runs a configured text conversion program.
-        "--textconv",
-        # These options read from arbitrary files and expose their contents through blame output.
-        "--contents",
-        "-S",
-        "--ignore-revs-file",
-    ]
-
-    unsafe_git_diff_options = unsafe_git_revision_options + [
-        # Treats path operands as arbitrary filesystem paths.
-        "--no-index",
-        # Reads caller-controlled order patterns from an arbitrary file.
-        "-O",
-        "--orderfile",
-    ]
+    unsafe_git_init_options = Git._unsafe_command_options["init"]
+    unsafe_git_clone_options = Git._unsafe_command_options["clone"]
+    unsafe_git_archive_options = Git._unsafe_command_options["archive"]
+    unsafe_git_revision_options = Git._unsafe_command_options["rev-list"]
+    unsafe_git_blame_options = Git._unsafe_command_options["blame"]
+    unsafe_git_diff_options = Git._unsafe_command_options["diff"]
 
     # Invariants
     config_level: ConfigLevels_Tup = ("system", "user", "global", "repository")
@@ -975,11 +903,6 @@ class Repo:
         if rev is None:
             rev = self.head.commit
 
-        if not allow_unsafe_options:
-            Git.check_unsafe_options(
-                options=Git._option_candidates([rev], kwargs), unsafe_options=self.unsafe_git_revision_options
-            )
-
         return Commit.iter_items(
             self,
             rev,
@@ -1019,11 +942,6 @@ class Repo:
             raise ValueError("Please specify at least two revs, got only %i" % len(rev))
         # END handle input
 
-        if not allow_unsafe_options:
-            Git.check_unsafe_options(
-                options=Git._option_candidates(rev, kwargs), unsafe_options=self.unsafe_git_revision_options
-            )
-
         def checked_revisions(items: Sequence[Any]) -> Iterator[str]:
             # Preserve reference objects until each flattened operand is validated.
             for item in items:
@@ -1035,7 +953,7 @@ class Repo:
         res: List[Commit] = []
         try:
             lines: List[str] = self.git._call_process_safe(
-                "merge_base", "--", *checked_revisions(rev), **kwargs
+                "merge_base", "--", *checked_revisions(rev), allow_unsafe_options=allow_unsafe_options, **kwargs
             ).splitlines()
         except GitCommandError as err:
             if err.status != 1:
@@ -1297,13 +1215,6 @@ class Repo:
         """
         from git.diff import _unquote_path
 
-        if not allow_unsafe_options:
-            Git.check_unsafe_options(
-                options=Git._option_candidates([rev], kwargs),
-                unsafe_options=self.unsafe_git_blame_options,
-                clusterable_short_options="46bceflnpqstvw",
-            )
-
         data: bytes = self.git._call_process_safe(
             "blame",
             Git._check_revision(rev) if rev is not None else None,
@@ -1313,6 +1224,7 @@ class Repo:
             p=True,
             incremental=True,
             stdout_as_string=False,
+            allow_unsafe_options=allow_unsafe_options,
             **kwargs,
         )
         commits: Dict[bytes, Commit] = {}
@@ -1421,12 +1333,6 @@ class Repo:
         if incremental:
             return self.blame_incremental(rev, file, allow_unsafe_options=allow_unsafe_options, **kwargs)
         rev_opts_list = list(rev_opts or [])
-        if not allow_unsafe_options:
-            Git.check_unsafe_options(
-                options=Git._option_candidates([rev, rev_opts_list], kwargs),
-                unsafe_options=self.unsafe_git_blame_options,
-                clusterable_short_options="46bceflnpqstvw",
-            )
         data: bytes = self.git._call_process_safe(
             "blame",
             Git._check_revision(rev) if rev is not None else None,
@@ -1436,6 +1342,7 @@ class Repo:
             file,
             p=True,
             stdout_as_string=False,
+            allow_unsafe_options=allow_unsafe_options,
             **kwargs,
         )
         commits: Dict[str, Commit] = {}
@@ -1620,22 +1527,17 @@ class Repo:
         :return:
             :class:`Repo` (the newly created repo)
         """
-        if not allow_unsafe_options:
-            Git.check_unsafe_options(
-                options=Git._option_candidates([], kwargs),
-                unsafe_options=cls.unsafe_git_init_options,
-            )
         if not isinstance(odbt, type) or not issubclass(odbt, GitCmdObjectDB):
             raise ValueError("odbt must be GitCmdObjectDB or a subclass")
-        cls.GitCommandWrapperType()._require_version()
         if path:
             path = expand_path(path)
+        git = cls.GitCommandWrapperType(path)
+        git._check_command_options("init", kwargs=kwargs, allow_unsafe_options=allow_unsafe_options)
+        cls.GitCommandWrapperType()._require_version()
         if mkdir and path and not osp.exists(path):
             os.makedirs(path, 0o755)
 
-        # git command automatically chdir into the directory
-        git = cls.GitCommandWrapperType(path)
-        git._call_process_safe("init", **kwargs)
+        git._call_process_safe("init", allow_unsafe_options=allow_unsafe_options, **kwargs)
         return cls(path, odbt=odbt)
 
     @classmethod
@@ -1693,13 +1595,6 @@ class Repo:
         clone_url = Git.polish_url(url)
         if not allow_unsafe_protocols:
             Git.check_unsafe_protocols(clone_url)
-        if not allow_unsafe_options:
-            Git.check_unsafe_options(
-                options=Git._option_candidates([], kwargs),
-                unsafe_options=cls.unsafe_git_clone_options,
-            )
-        if not allow_unsafe_options and multi:
-            Git.check_unsafe_options(options=multi, unsafe_options=cls.unsafe_git_clone_options)
 
         clone_environment = dict(kwargs.pop("env", {}) or {})
         for name in storage_environment:
@@ -1716,6 +1611,7 @@ class Repo:
             universal_newlines=True,
             env=clone_environment,
             _allow_network=True,
+            allow_unsafe_options=allow_unsafe_options,
             **add_progress(kwargs, git, progress),
         )
         if progress:
@@ -1926,10 +1822,6 @@ class Repo:
                 if separator and option.startswith("--r") and "--remote".startswith(option):
                     Git.check_unsafe_protocols(remote)
         if not allow_unsafe_options:
-            Git.check_unsafe_options(
-                options=Git._option_candidates([], kwargs),
-                unsafe_options=self.unsafe_git_archive_options,
-            )
             for arg in self.git.transform_kwargs(**kwargs):
                 option, separator, archive_format = arg.partition("=")
                 if option.startswith("--f") and "--format".startswith(option):
@@ -1947,6 +1839,7 @@ class Repo:
             Git._check_revision(treeish),
             *path,
             _allow_network=bool(kwargs.get("remote")),
+            allow_unsafe_options=allow_unsafe_options,
             _config=()
             if allow_unsafe_options
             else ("tar.tgz.command=git archive gzip", "tar.tar.gz.command=git archive gzip"),

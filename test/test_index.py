@@ -436,6 +436,7 @@ class TestIndex(TestBase):
 
         # Against something unusual.
         self.assertRaises(ValueError, index.diff, int)
+        self.assertRaises(ValueError, index.diff, "HEAD:README.md")
 
         # Adjust the index to match an old revision.
         cur_branch = rw_repo.active_branch

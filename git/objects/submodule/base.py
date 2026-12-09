@@ -427,14 +427,14 @@ class Submodule(IndexObject, TraversableIterableObj):
         )
         module_abspath = cls._module_abspath(repo, path, name)
         if cls._need_gitfile_submodules(repo.git):
-            if not allow_unsafe_options:
-                Git.check_unsafe_options(Git._option_candidates([], kwargs), repo.unsafe_git_clone_options)
-                multi_options = kwargs.get("multi_options")
-                if multi_options:
-                    Git.check_unsafe_options(
-                        shlex.split(" ".join(cast("Sequence[str]", multi_options))),
-                        repo.unsafe_git_clone_options,
-                    )
+            caller_options = dict(kwargs)
+            multi_options = caller_options.pop("multi_options", None) or ()
+            repo.git._check_command_options(
+                "clone",
+                shlex.split(" ".join(multi_options)),
+                kwargs=caller_options,
+                allow_unsafe_options=allow_unsafe_options,
+            )
             allow_unsafe_options = True
             if osp.islink(module_abspath):
                 # Clone into the target while retaining the metadata alias. Git for
@@ -574,6 +574,7 @@ class Submodule(IndexObject, TraversableIterableObj):
         # Reinitializing an existing connection makes Git rename the metadata
         # onto itself, which can fail on Windows with "Directory not empty".
         if connected is None or not osp.samefile(connected, module_abspath):
+            # The empty template installs no hooks, and the metadata path was resolved above.
             Git(working_tree_dir)._call_process_safe(
                 "init",
                 "--quiet",
@@ -584,6 +585,7 @@ class Submodule(IndexObject, TraversableIterableObj):
                 module_abspath,
                 "--",
                 working_tree_dir,
+                allow_unsafe_options=True,
             )
         with GitConfigParser(osp.join(module_abspath, "config"), read_only=False) as writer:
             writer.set_value("core", "worktree", working_tree_dir)

@@ -34,14 +34,6 @@
           "endColumn": 12,
           "lineCount": 1
         }
-      },
-      {
-        "code": "reportAssignmentType",
-        "range": {
-          "startColumn": 20,
-          "endColumn": 46,
-          "lineCount": 1
-        }
       }
     ],
     "./git/objects/blob.py": [

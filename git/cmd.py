@@ -91,6 +91,7 @@ execute_kwargs = {
     "env",
     "max_chunk_size",
     "strip_newline_in_stdout",
+    "allow_unsafe_options",
 }
 
 _logger = logging.getLogger(__name__)
@@ -608,6 +609,9 @@ class Git:
      g.init()                   # calls 'git init' program
      rval = g.ls_files()        # calls 'git ls-files' program
 
+    Git subcommand calls reject known unsafe options by default. Pass
+    ``allow_unsafe_options=True`` to permit them for a single call.
+
     Debugging:
 
     * Set the :envvar:`GIT_PYTHON_TRACE` environment variable to print each invocation
@@ -654,6 +658,66 @@ class Git:
         # unmatched pathspec in their error output, which can disclose the file.
         "--pathspec-from-file",
     ]
+
+    _unsafe_fetch_options = ["--upload-pack"]
+    _unsafe_revision_options = ["--output", "-o"]
+    _unsafe_diff_options = _unsafe_revision_options + ["--no-index", "--orderfile", "-O", "--ext-diff", "--textconv"]
+    _unsafe_patch_options = unsafe_git_pathspec_from_file_options + ["--patch", "-p"]
+    _unsafe_command_options = {
+        "init": ["--template", "--separate-git-dir"],
+        "clone": _unsafe_fetch_options
+        + [
+            "-u",
+            "--config",
+            "-c",
+            "--template",
+            "--separate-git-dir",
+            "--bundle-uri",
+            "--reference",
+            "--reference-if-able",
+        ],
+        "ls-remote": unsafe_git_ls_remote_options,
+        "fetch": _unsafe_fetch_options,
+        "pull": _unsafe_fetch_options,
+        "remote update": _unsafe_fetch_options,
+        "push": ["--receive-pack", "--exec"],
+        "archive": ["--exec", "--output", "-o", "--add-file", "--add-virtual-file"],
+        "rev-list": _unsafe_revision_options,
+        "merge-base": _unsafe_revision_options,
+        "blame": _unsafe_revision_options + ["--textconv", "--contents", "-S", "--ignore-revs-file"],
+        "diff": _unsafe_diff_options,
+        "diff-tree": _unsafe_diff_options,
+        "diff-index": _unsafe_diff_options,
+        "diff-files": _unsafe_diff_options,
+        "log": _unsafe_diff_options,
+        "show": _unsafe_diff_options,
+        "tag": ["--file", "-F", "--sign", "-s", "--local-user", "-u", "--verify", "-v", "--edit", "-e", "--trailer"],
+        "read-tree": ["--index-output"],
+        "checkout-index": ["--prefix"],
+        "checkout": _unsafe_patch_options,
+        "restore": _unsafe_patch_options,
+        "reset": _unsafe_patch_options,
+        "add": unsafe_git_pathspec_from_file_options,
+        "commit": unsafe_git_pathspec_from_file_options,
+        "rm": unsafe_git_pathspec_from_file_options,
+        "mv": unsafe_git_pathspec_from_file_options,
+        "stash": unsafe_git_pathspec_from_file_options,
+        "interpret-trailers": ["--in-place"],
+    }
+    _diff_short_flags = "46abceflmnpqrstuvwzBCDMNRW"
+    _clusterable_short_flags = {
+        "blame": "46bceflnpqstvw",
+        "checkout": "dflmq",
+        "diff": _diff_short_flags,
+        "diff-tree": _diff_short_flags,
+        "diff-index": _diff_short_flags,
+        "diff-files": _diff_short_flags,
+        "log": _diff_short_flags,
+        "reset": "Nq",
+        "restore": "mqSW",
+        "show": _diff_short_flags,
+        "tag": "46adefilnqsv",
+    }
 
     def __getstate__(self) -> Dict[str, Any]:
         return {**getattr(self, "__dict__", {}), **slots_to_dict(self, exclude=self._excluded_)}
@@ -991,34 +1055,90 @@ class Git:
                         f"{unsafe_option} is not allowed, use `allow_unsafe_options=True` to allow it."
                     )
 
-    @classmethod
-    def _option_candidates(cls, args: Sequence[Any] = (), kwargs: Optional[Mapping[str, Any]] = None) -> List[str]:
-        """Collect possible option spellings before command-line transformation."""
-        options = [
-            option for option in cls._unpack_args([arg for arg in args if arg is not None]) if option.startswith("-")
-        ]
-        if kwargs:
-            split_single_char_options = kwargs.get("split_single_char_options", True)
-            for key, value in kwargs.items():
-                values = value if isinstance(value, (list, tuple)) else (value,)
-                if any(value is True or (value is not False and value is not None) for value in values):
-                    key = str(key)
-                    if len(key) != 1:
-                        options.append(f"--{dashify(key)}")
-                    elif split_single_char_options:
-                        options.append(f"-{key}")
-                        options.extend(
-                            str(value)
-                            for value in values
-                            if value is not True and value not in (False, None) and str(value).startswith("-")
-                        )
-                    else:
-                        options.extend(
-                            f"-{key}" if value is True else f"-{key}{value}"
-                            for value in values
-                            if value is True or (value is not False and value is not None)
-                        )
-        return options
+    def _check_command_options(
+        self,
+        method: str,
+        args: Sequence[str] = (),
+        *,
+        kwargs: Optional[Mapping[str, Any]] = None,
+        allow_unsafe_options: bool = False,
+    ) -> None:
+        """Check a Git subcommand's options before dispatch or caller-side preparation."""
+        if allow_unsafe_options:
+            return
+        method = dashify(method)
+        if kwargs is not None:
+            args = self._command_args(args, kwargs)
+        if method == "remote":
+            subcommand = next((arg for arg in args if not arg.startswith("-")), "")
+            method = f"remote {subcommand}"
+        unsafe_options = self._unsafe_command_options.get(method)
+        if unsafe_options is None:
+            return
+        # Pull and remote update pass operands to fetch without retaining `--`.
+        forwards_operands = method in ("pull", "remote update")
+        options = []
+        previous = ""
+        for arg in args:
+            # A split option value may itself be `--`. Only stop at a separator
+            # when the preceding argument cannot take a separate value.
+            if (
+                arg == "--"
+                and not forwards_operands
+                and (
+                    not previous.startswith("-")
+                    or "=" in previous
+                    or previous.startswith("--no-")
+                    or previous in ("-", "--", "-f", "-q", "-v", "--cached", "--force", "--full-index", "--raw")
+                )
+            ):
+                break
+            if arg.startswith("-"):
+                options.append(arg)
+            previous = arg
+        self.check_unsafe_options(
+            options,
+            unsafe_options,
+            self._clusterable_short_flags.get(method, "46flnqsv"),
+        )
+
+    def _check_git_argv(self, command: Sequence[Any], executable: Optional[PathLike]) -> None:
+        """Locate a Git subcommand in a directly supplied argument sequence."""
+        if not command:
+            return
+        argv0 = os.fsdecode(command[0])
+        program = os.fsdecode(executable) if executable is not None else argv0
+        program_name = os.path.basename(program)
+        if (
+            program != self.GIT_PYTHON_GIT_EXECUTABLE
+            and program_name.lower() not in ("git", "git.exe")
+            and not program_name.startswith("git-")
+        ):
+            return
+        invocation = os.path.basename(argv0)
+        if invocation.startswith("git-"):
+            # Git dispatches a dashed invocation directly, with no global options.
+            method = invocation[4:-4] if invocation.endswith(".exe") else invocation[4:]
+            self._check_command_options(method, [os.fsdecode(arg) for arg in command[1:]])
+            return
+        global_options_with_value = {
+            "-C",
+            "-c",
+            "--git-dir",
+            "--work-tree",
+            "--namespace",
+            "--config-env",
+            "--shallow-file",
+            "--attr-source",
+        }
+        args = iter(command[1:])
+        for arg in args:
+            option = os.fsdecode(arg)
+            if not option.startswith("-"):
+                self._check_command_options(option, [os.fsdecode(value) for value in args])
+                return
+            if option in global_options_with_value:
+                next(args, None)
 
     @staticmethod
     def _check_operand(value: Any, label: str = "operand") -> str:
@@ -1113,12 +1233,12 @@ class Git:
         _allow_hooks: bool = False,
         _allow_network: bool = False,
         _config: Sequence[str] = (),
+        allow_unsafe_options: bool = False,
         **kwargs: Any,
     ) -> Any:
         """Run library-owned plumbing without introducing executable configuration.
 
-        Callers validate their operands and any forwarded options using the existing
-        command-specific guards. This does not restrict the public raw Git interface.
+        Check subcommand options before either backend can handle the request.
         """
         self._check_operand(method, "command")
         if kwargs.get("shell"):
@@ -1139,9 +1259,9 @@ class Git:
                 and not (key in ("tar.tgz.command", "tar.tar.gz.command") and value == "git archive gzip")
             ):
                 raise UnsafeOptionError(f"Unsupported internal Git configuration: {key!r}")
-        for arg in self._unpack_args([arg for arg in args if arg is not None]) + self.transform_kwargs(
-            **{key: value for key, value in kwargs.items() if key not in execute_kwargs}
-        ):
+        args_list = self._command_args(args, kwargs)
+        self._check_command_options(method, args_list, allow_unsafe_options=allow_unsafe_options)
+        for arg in args_list:
             if "\0" in arg:
                 raise UnsafeOptionError("Git arguments cannot contain NUL bytes")
         options = ["--no-pager", "--no-optional-locks"]
@@ -1162,6 +1282,8 @@ class Git:
         env.update(LC_ALL="C", LANGUAGE="C")
         if not _allow_network:
             env.update(GIT_NO_LAZY_FETCH="1", GIT_TERMINAL_PROMPT="0")
+        if allow_unsafe_options:
+            kwargs["allow_unsafe_options"] = True
         return self._call_process(
             method,
             *args,
@@ -1241,11 +1363,10 @@ class Git:
             Allow unsafe protocols to be used, like ``ext``. Positional arguments
             and split short-option values are checked.
         """
-        if not allow_unsafe_options:
-            candidate_options = self._option_candidates(args, kwargs)
-            Git.check_unsafe_options(options=candidate_options, unsafe_options=self.unsafe_git_ls_remote_options)
         if not allow_unsafe_protocols:
             self._check_unsafe_protocols_in_args(args, kwargs)
+        if allow_unsafe_options:
+            kwargs["allow_unsafe_options"] = True
         return self._call_process("ls_remote", *args, **kwargs)
 
     @property
@@ -1403,6 +1524,7 @@ class Git:
         env: Union[None, Mapping[str, str]] = None,
         max_chunk_size: int = io.DEFAULT_BUFFER_SIZE,
         strip_newline_in_stdout: bool = True,
+        allow_unsafe_options: bool = False,
         **subprocess_kwargs: Any,
     ) -> Union[None, str, bytes, Tuple[int, Union[str, bytes, None], str], AutoInterrupt]:
         R"""Handle executing the command, and consume and return the returned
@@ -1517,6 +1639,10 @@ class Git:
         :param strip_newline_in_stdout:
             Whether to strip the trailing ``\n`` of the command stdout.
 
+        :param allow_unsafe_options:
+            Permit known unsafe options for this call. The option check applies to
+            argument sequences invoking Git directly.
+
         :param subprocess_kwargs:
             Keyword arguments to be passed to :class:`subprocess.Popen`. Please note
             that some of the valid kwargs are already set by this method; the ones you
@@ -1542,6 +1668,9 @@ class Git:
             If you add additional keyword arguments to the signature of this method, you
             must update the ``execute_kwargs`` variable housed in this module.
         """
+        if not allow_unsafe_options and not isinstance(command, (str, bytes)):
+            self._check_git_argv(command, subprocess_kwargs.get("executable"))
+
         # Remove password for the command if present.
         redacted_command = remove_password_if_present(command)
         if self.GIT_PYTHON_TRACE and (self.GIT_PYTHON_TRACE != "full" or as_process):
@@ -1827,6 +1956,22 @@ class Git:
 
         return outlist
 
+    def _command_args(self, args: Sequence[Any], kwargs: Mapping[str, Any]) -> List[str]:
+        """Render the arguments following a Git subcommand."""
+        options = {key: value for key, value in kwargs.items() if key not in execute_kwargs}
+        insert_after = options.pop("insert_kwargs_after", None)
+        opt_args = self.transform_kwargs(**options)
+        ext_args = self._unpack_args([arg for arg in args if arg is not None])
+        if insert_after is None:
+            return opt_args + ext_args
+        try:
+            index = ext_args.index(insert_after) + 1
+        except ValueError as err:
+            raise ValueError(
+                f"Couldn't find argument {insert_after!r} in args {ext_args} to insert cmd options after"
+            ) from err
+        return ext_args[:index] + opt_args + ext_args[index:]
+
     def __call__(self, **kwargs: Any) -> "Git":
         """Return a separate Git wrapper with options for its next subcommand call.
 
@@ -1918,28 +2063,10 @@ class Git:
         # Otherwise these'll end up in args, which is bad.
         safe_git_options = kwargs.pop("_safe_git_options", ())
         exec_kwargs = {k: v for k, v in kwargs.items() if k in execute_kwargs}
-        opts_kwargs = {k: v for k, v in kwargs.items() if k not in execute_kwargs}
-
-        insert_after_this_arg = opts_kwargs.pop("insert_kwargs_after", None)
-
-        # Prepare the argument list.
-
-        opt_args = self.transform_kwargs(**opts_kwargs)
-        ext_args = self._unpack_args([a for a in args if a is not None])
-
-        if insert_after_this_arg is None:
-            args_list = opt_args + ext_args
-        else:
-            try:
-                index = ext_args.index(insert_after_this_arg)
-            except ValueError as err:
-                raise ValueError(
-                    "Couldn't find argument '%s' in args %s to insert cmd options after"
-                    % (insert_after_this_arg, str(ext_args))
-                ) from err
-            # END handle error
-            args_list = ext_args[: index + 1] + opt_args + ext_args[index + 1 :]
-        # END handle opts_kwargs
+        args_list = self._command_args(args, kwargs)
+        self._check_command_options(
+            method, args_list, allow_unsafe_options=exec_kwargs.get("allow_unsafe_options", False)
+        )
 
         call = [self.GIT_PYTHON_GIT_EXECUTABLE]
 

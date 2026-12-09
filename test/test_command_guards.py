@@ -5,9 +5,76 @@ from unittest import mock
 
 import pytest
 
-from git import Git, GitCommandError, Remote
+from git import Git, GitCommandError, Remote, _backend
 from git.exc import UnsafeOptionError, UnsafeProtocolError
 from test.lib.fixtures import fixture_repo
+
+
+@pytest.mark.parametrize(
+    "method, args, kwargs",
+    [
+        ("init", (), {"template": "unused"}),
+        ("clone", ("-quunused",), {}),
+        ("clone", (), {"q": "uunused", "split_single_char_options": False}),
+        ("fetch", (), {"upl": True}),
+        ("fetch", (), {"q": [None, "--upload-pack"]}),
+        ("pull", (), {"upload_pack": True}),
+        ("push", (), {"receive_pack": True}),
+        ("remote", ("update",), {"p": "--upload-pack", "insert_kwargs_after": "update"}),
+        ("archive", ("--add-file=unused",), {}),
+        ("rev_list", (), {"output": "unused"}),
+        ("merge_base", (), {"o": "unused"}),
+        ("blame", ("-wSunused",), {}),
+        ("diff_tree", ("-pOunused",), {}),
+        ("tag", (), {"file": "unused"}),
+        ("tag", ("-m", "--", "--sign"), {}),
+        ("read_tree", (), {"index_output": "unused"}),
+        ("checkout_index", (), {"prefix": "unused"}),
+        ("checkout", (), {"pathspec_from_file": 0}),
+        ("checkout", ("-mp",), {}),
+        ("reset", ("-p",), {}),
+        ("rm", (), {"pathspec_from": "unused"}),
+        ("mv", (), {"pathspec_from_file": "unused"}),
+        ("interpret_trailers", (), {"in_place": True}),
+    ],
+)
+@pytest.mark.parametrize("managed", [False, True])
+def test_git_command_entry_points_check_unsafe_options(method, args, kwargs, managed):
+    with fixture_repo("command-guards.sh", "empty", write=False) as repo:
+        command = repo.git
+        invoke = command._call_process_safe if managed else command._call_process
+        with mock.patch.object(Git, "execute") as execute, mock.patch.object(_backend, "dispatch") as dispatch:
+            with pytest.raises(UnsafeOptionError):
+                invoke(method, *args, **kwargs)
+            execute.assert_not_called()
+            dispatch.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "global_options",
+    [("-c", "core.abbrev=no"), ("--attr-source", "HEAD"), ("--attr-source=HEAD",)],
+)
+def test_git_execute_checks_direct_git_argv(global_options):
+    command = [Git.GIT_PYTHON_GIT_EXECUTABLE, *global_options, "diff", "--output"]
+    with fixture_repo("command-guards.sh", "empty", write=False) as repo:
+        with mock.patch("git.cmd.safer_popen", side_effect=AssertionError("Git must not run")) as popen:
+            with pytest.raises(UnsafeOptionError, match="--output"):
+                repo.git.execute(command)
+            popen.assert_not_called()
+
+
+def test_git_command_opt_in_applies_to_one_call():
+    with fixture_repo("command-guards.sh", "empty", write=False) as repo:
+        with mock.patch.object(Git, "execute", return_value="") as execute:
+            repo.git.diff(output="unused", allow_unsafe_options=True)
+            execute.assert_called_once()
+            assert execute.call_args.args[0][-2:] == ["diff", "--output=unused"]
+            execute.reset_mock()
+            with pytest.raises(UnsafeOptionError):
+                repo.git.diff(output="unused")
+            execute.assert_not_called()
+            repo.git.diff("--raw", "--", "--output=literal-file", output=False, orderfile=[])
+            assert execute.call_args.args[0][-4:] == ["diff", "--raw", "--", "--output=literal-file"]
 
 
 @pytest.mark.parametrize("allow_unsafe_options", [False, True])
@@ -101,7 +168,10 @@ def test_ls_remote_unsafe_opt_ins_are_independent():
             Git().ls_remote("ext::helper", upload_pack="helper", allow_unsafe_protocols=True, allow_unsafe_options=True)
             == "refs"
         )
-        run.assert_called_once_with([Git.GIT_PYTHON_GIT_EXECUTABLE, "ls-remote", "--upload-pack=helper", "ext::helper"])
+        run.assert_called_once_with(
+            [Git.GIT_PYTHON_GIT_EXECUTABLE, "ls-remote", "--upload-pack=helper", "ext::helper"],
+            allow_unsafe_options=True,
+        )
 
 
 @pytest.mark.parametrize("method", ["fetch", "pull", "push"])
@@ -180,7 +250,7 @@ def test_remote_protocol_and_option_opt_ins_are_independent(tmp_path, method):
 def test_remote_update_checks_unsafe_options(kwargs):
     with fixture_repo("command-guards.sh", "empty", write=False) as repo:
         remote = Remote(repo, "origin")
-        with mock.patch.object(Git, "_call_process_safe") as run:
+        with mock.patch.object(Git, "execute") as run:
             with pytest.raises(UnsafeOptionError, match="--upload-pack"):
                 remote.update(**kwargs)
             run.assert_not_called()
@@ -243,6 +313,19 @@ def test_merge_base_checks_unsafe_options(tmp_path, revs, kwargs, allow_unsafe_o
                 run.assert_not_called()
 
 
+@pytest.mark.parametrize("executable", [None, Git.GIT_PYTHON_GIT_EXECUTABLE])
+@pytest.mark.parametrize("invocation", ["git-diff", "git-diff.exe"])
+def test_git_execute_checks_dashed_git_subcommands(executable, invocation):
+    command = [str(Path("bin") / invocation), "--stat"]
+    blocked = UnsafeOptionError("blocked by test guard")
+    with mock.patch.object(Git, "_check_command_options", side_effect=blocked) as check:
+        with mock.patch("git.cmd.safer_popen", side_effect=AssertionError("Git must not run")) as popen:
+            with pytest.raises(UnsafeOptionError, match="blocked by test guard"):
+                Git().execute(command, executable=executable)
+            check.assert_called_once_with("diff", ["--stat"])
+            popen.assert_not_called()
+
+
 @pytest.mark.parametrize("status", [-9, 2, 128, 129])
 def test_merge_base_propagates_errors(tmp_path, status):
     with fixture_repo("command-guards.sh", "test_merge_base_propagates_errors", write=False) as repo:
@@ -291,3 +374,21 @@ def test_move_checks_unsafe_options(tmp_path, option, dry_run, allow_unsafe_opti
                 with pytest.raises(UnsafeOptionError):
                     repo.index.move(["source", "destination"], **kwargs)
                 run.assert_not_called()
+
+
+@pytest.mark.parametrize("helper", ["ext-diff", "textconv"])
+def test_diff_helpers_require_opt_in(helper):
+    with fixture_repo("command-guards.sh", "empty", write=False) as repo:
+        with mock.patch.object(Git, "execute", return_value="") as execute:
+            with pytest.raises(UnsafeOptionError, match=f"--{helper}"):
+                repo.git.diff(f"--{helper}")
+            execute.assert_not_called()
+
+            repo.git.diff(f"--no-{helper}")
+            execute.assert_called_once()
+            assert execute.call_args.args[0][-2:] == ["diff", f"--no-{helper}"]
+
+            execute.reset_mock()
+            repo.git.diff(f"--{helper}", allow_unsafe_options=True)
+            execute.assert_called_once()
+            assert execute.call_args.args[0][-2:] == ["diff", f"--{helper}"]

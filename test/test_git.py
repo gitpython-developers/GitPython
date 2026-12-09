@@ -198,58 +198,6 @@ class TestGit(TestBase):
 
         Git.check_unsafe_options(options=["-oupstream", "-bcurrent"], unsafe_options=unsafe_options)
 
-    def test_option_candidates_ignore_untransformed_kwargs(self):
-        options = Git._option_candidates(
-            kwargs={
-                "output": None,
-                "upload_pack": False,
-                "exec": [],
-                "config": [None, False],
-                "max_count": 1,
-            }
-        )
-
-        self.assertEqual(options, ["--max-count"])
-
-    def test_option_candidates_include_falsey_non_boolean_values(self):
-        kwargs = {"pathspec_from_file": 0}
-        candidates = Git._option_candidates(kwargs=kwargs)
-
-        self.assertEqual(candidates, ["--pathspec-from-file"])
-        self.assertEqual(
-            self.git.transform_kwargs(split_single_char_options=True, **kwargs), ["--pathspec-from-file=0"]
-        )
-        with self.assertRaises(UnsafeOptionError):
-            Git.check_unsafe_options(
-                options=candidates,
-                unsafe_options=Git.unsafe_git_pathspec_from_file_options,
-            )
-
-    def test_option_candidates_include_split_single_char_option_values(self):
-        cases = [
-            ({"n": "--upload-pack=helper"}, ["-n", "--upload-pack=helper"], ["--upload-pack"]),
-            ({"g": ("safe", "--out=target")}, ["-g", "--out=target"], ["--output"]),
-        ]
-
-        for kwargs, candidates, unsafe_options in cases:
-            self.assertEqual(Git._option_candidates(kwargs=kwargs), candidates)
-            with self.assertRaises(UnsafeOptionError):
-                Git.check_unsafe_options(options=candidates, unsafe_options=unsafe_options)
-
-        self.assertEqual(self.git.transform_kwargs(n="--upload-pack=helper"), ["-n", "--upload-pack=helper"])
-
-        unsplit_kwargs = {"n": "--upload-pack=helper", "split_single_char_options": False}
-        self.assertEqual(self.git.transform_kwargs(**unsplit_kwargs), ["-n--upload-pack=helper"])
-        self.assertEqual(Git._option_candidates(kwargs=unsplit_kwargs), ["-n--upload-pack=helper"])
-
-    def test_option_candidates_include_joined_single_char_option_values(self):
-        kwargs = {"n": "uhelper", "split_single_char_options": False}
-        candidates = Git._option_candidates(kwargs=kwargs)
-
-        self.assertEqual(candidates, ["-nuhelper"])
-        with self.assertRaises(UnsafeOptionError):
-            Git.check_unsafe_options(options=candidates, unsafe_options=["-u"])
-
     @ddt.data(None, False, True)
     def test_it_uses_shell_or_not_as_specified(self, shell):
         with mock.patch.object(cmd, "safer_popen", wraps=cmd.safer_popen) as popen:
