@@ -176,6 +176,30 @@ def test_remote_protocol_and_option_opt_ins_are_independent(tmp_path, method):
             assert not any(arg.startswith("--allow-unsafe") for arg in argv)
 
 
+@pytest.mark.parametrize("kwargs", [{"upload_pack": True}, {"upload_p": True}, {"p": "--upload-pack"}])
+def test_remote_update_checks_unsafe_options(kwargs):
+    with fixture_repo("command-guards.sh", "empty", write=False) as repo:
+        remote = Remote(repo, "origin")
+        with mock.patch.object(Git, "_call_process_safe") as run:
+            with pytest.raises(UnsafeOptionError, match="--upload-pack"):
+                remote.update(**kwargs)
+            run.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "kwargs, option",
+    [({"prune": True}, "--prune"), ({"upload_pack": True, "allow_unsafe_options": True}, "--upload-pack")],
+)
+def test_remote_update_forwards_allowed_options(kwargs, option):
+    with fixture_repo("command-guards.sh", "empty", write=False) as repo:
+        repo.git.version_info
+        remote = Remote(repo, "origin")
+        with mock.patch.object(Git, "execute") as run:
+            assert remote.update(**kwargs) is remote
+            run.assert_called_once()
+            assert run.call_args.args[0][-4:] == ["update", option, "--", "origin"]
+
+
 @pytest.mark.parametrize("verbose", ["ext::helper", "--upload-pack=helper"])
 def test_fetch_verbose_cannot_introduce_operands_or_options(tmp_path, verbose):
     with fixture_repo("command-guards.sh", "empty", write=True) as repo:

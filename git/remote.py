@@ -841,10 +841,14 @@ class Remote(LazyMixin, IterableObj):
 
         return self
 
-    def update(self, **kwargs: Any) -> "Remote":
+    def update(self, *, allow_unsafe_options: bool = False, **kwargs: Any) -> "Remote":
         """Fetch all changes for this remote, including new branches which will be
         forced in (in case your local remote branch is not part the new remote branch's
         ancestry anymore).
+
+        :param allow_unsafe_options:
+            Skip GitPython's unsafe-option check. Git still validates options for
+            ``git remote update``.
 
         :param kwargs:
             Additional arguments passed to ``git remote update``.
@@ -854,6 +858,11 @@ class Remote(LazyMixin, IterableObj):
         """
         # Like pull, remote update forwards operands to fetch without `--`.
         Git._check_operand(self.name, "remote name")
+        if not allow_unsafe_options:
+            Git.check_unsafe_options(
+                options=Git._option_candidates([], kwargs),
+                unsafe_options=self.unsafe_git_fetch_options,
+            )
         scmd = "update"
         kwargs["insert_kwargs_after"] = scmd
         self.repo.git._call_process_safe("remote", scmd, "--", self.name, _allow_network=True, **kwargs)
