@@ -409,3 +409,19 @@ def test_diff_helpers_require_opt_in(helper):
             repo.git.diff(f"--{helper}", allow_unsafe_options=True)
             execute.assert_called_once()
             assert execute.call_args.args[0][-2:] == ["diff", f"--{helper}"]
+
+
+@pytest.mark.parametrize("method", ["diff", "log", "show"])
+@pytest.mark.parametrize("option", ["--src-prefix", "--dst-prefix", "--line-prefix", "-S", "-G"])
+def test_diff_options_consume_split_values(method, option):
+    value = "--output=literal-value"
+    invoke = getattr(Git(), method)
+    with mock.patch.object(Git, "execute", return_value="") as execute:
+        invoke(option, value)
+        execute.assert_called_once()
+        assert execute.call_args.args[0][-3:] == [method, option, value]
+
+        execute.reset_mock()
+        with pytest.raises(UnsafeOptionError, match="--output"):
+            invoke(option, value, "--output")
+        execute.assert_not_called()

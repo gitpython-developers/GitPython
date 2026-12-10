@@ -744,7 +744,14 @@ class Git:
         "rm": ("-n", "--dry-run"),
         "tag": ("-a", "--annotate", "--create-reflog", "--no-sign"),
     }
+    _diff_flags_with_separate_value = ("-G", "-S", "--dst-prefix", "--line-prefix", "--src-prefix")
     _flags_with_separate_value = {
+        "diff": _diff_flags_with_separate_value,
+        "diff-files": _diff_flags_with_separate_value,
+        "diff-index": _diff_flags_with_separate_value,
+        "diff-tree": _diff_flags_with_separate_value,
+        "log": _diff_flags_with_separate_value,
+        "show": _diff_flags_with_separate_value,
         "tag": ("-m", "--message", "--cleanup", "--format", "--sort"),
     }
 
