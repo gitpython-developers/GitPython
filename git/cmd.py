@@ -734,6 +734,8 @@ class Git:
     }
     # These diff options take no value or accept a value only when attached.
     _diff_flags_without_separate_value = (
+        "-M",
+        "-R",
         "-p",
         "-u",
         "-U",
@@ -746,6 +748,8 @@ class Git:
         "--name-status",
         "--binary",
         "--exit-code",
+        "--find-renames",
+        "--ignore-space-at-eol",
     )
     _flags_without_separate_value = {
         "commit": ("-a", "-i", "-n", "-o", "-p", "-s", "-z", "--allow-empty", "--allow-empty-message", "--amend"),

@@ -20,6 +20,10 @@ case "$1" in
         printf 'initial content\n' > ./--output=literal-file
         git add -- --output=literal-file
         ;;
+    test_diff_treats_split_search_value_as_literal_after_rename_flag)
+        printf 'initial content\n' > source
+        git add -- source
+        ;;
     test_move_treats_option_shaped_source_as_filename)
         for name in --force --pathspec-from-file; do printf 'literal source' > "$name"; done
         git add -- --force --pathspec-from-file

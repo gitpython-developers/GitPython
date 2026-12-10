@@ -115,7 +115,19 @@ def test_remote_ref_delete_preserves_operand(repo, tmp_path):
     assert not ref.is_valid()
 
 
-@pytest.mark.parametrize("flag, expected_status", [("-p", 0), ("--stat", 0), ("--binary", 0), ("--exit-code", 1)])
+@pytest.mark.parametrize(
+    "flag, expected_status",
+    [
+        ("-p", 0),
+        ("--stat", 0),
+        ("--binary", 0),
+        ("--exit-code", 1),
+        ("-R", 0),
+        ("-M", 0),
+        ("--find-renames", 0),
+        ("--ignore-space-at-eol", 0),
+    ],
+)
 @pytest.mark.parametrize("execute", [False, True])
 def test_diff_treats_option_shaped_path_as_filename(repo, tmp_path, flag, expected_status, execute):
     name = "--output=literal-file"
@@ -129,6 +141,18 @@ def test_diff_treats_option_shaped_path_as_filename(repo, tmp_path, flag, expect
     assert status == expected_status
     assert name in diff
     assert not (tmp_path / "literal-file").exists()
+
+
+@pytest.mark.parametrize("execute", [False, True])
+def test_diff_treats_split_search_value_as_literal_after_rename_flag(repo, tmp_path, execute):
+    pattern = "--output=needle"
+    (tmp_path / "source").write_text(f"{pattern}\n")
+    args = ["-M", "-S", pattern, "--", "source"]
+    if execute:
+        diff = repo.git.execute([Git.GIT_PYTHON_GIT_EXECUTABLE, "diff", *args])
+    else:
+        diff = repo.git.diff(*args)
+    assert f"+{pattern}" in diff
 
 
 @pytest.mark.parametrize("source", ["--force", "--pathspec-from-file"])
