@@ -1,5 +1,7 @@
 """High-level operands must not become Git options."""
 
+import io
+import tarfile
 from pathlib import Path
 from unittest import mock
 
@@ -153,6 +155,18 @@ def test_diff_treats_split_search_value_as_literal_after_rename_flag(repo, tmp_p
     else:
         diff = repo.git.diff(*args)
     assert f"+{pattern}" in diff
+
+
+def test_archive_preserves_attached_option_shaped_prefix(repo):
+    prefix = "--output=literal/"
+    data = repo.git.archive("--format=tar", f"--prefix={prefix}", "HEAD", stdout_as_string=False)
+    with tarfile.open(fileobj=io.BytesIO(data), mode="r:") as archive:
+        assert f"{prefix}source" in archive.getnames()
+
+    with mock.patch.object(Git, "execute") as execute:
+        with pytest.raises(UnsafeOptionError, match="--output"):
+            repo.git.archive("--prefix", "--output")
+        execute.assert_not_called()
 
 
 @pytest.mark.parametrize("source", ["--force", "--pathspec-from-file"])

@@ -24,6 +24,11 @@ case "$1" in
         printf 'initial content\n' > source
         git add -- source
         ;;
+    test_archive_preserves_attached_option_shaped_prefix)
+        printf 'archive content\n' > source
+        git add -- source
+        git commit -m initial
+        ;;
     test_move_treats_option_shaped_source_as_filename)
         for name in --force --pathspec-from-file; do printf 'literal source' > "$name"; done
         git add -- --force --pathspec-from-file

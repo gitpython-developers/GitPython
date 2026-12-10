@@ -681,6 +681,7 @@ class Git:
         "pull": _unsafe_fetch_options,
         "remote update": _unsafe_fetch_options,
         "push": ["--receive-pack", "--exec"],
+        # Git parses archive output options before reading formatting options such as the prefix.
         "archive": ["--exec", "--output", "-o", "--add-file", "--add-virtual-file"],
         "rev-list": _unsafe_revision_options,
         "merge-base": _unsafe_revision_options,
