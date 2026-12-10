@@ -32,6 +32,7 @@ from test.lib.fixtures import fixture_repo
         ("checkout_index", (), {"prefix": "unused"}),
         ("checkout", (), {"pathspec_from_file": 0}),
         ("checkout", ("-mp",), {}),
+        ("commit", (), {"file": "unused"}),
         ("reset", ("-p",), {}),
         ("rm", (), {"pathspec_from": "unused"}),
         ("mv", (), {"pathspec_from_file": "unused"}),
@@ -425,3 +426,44 @@ def test_diff_options_consume_split_values(method, option):
         with pytest.raises(UnsafeOptionError, match="--output"):
             invoke(option, value, "--output")
         execute.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ("--file", "unused"),
+        ("-F", "unused"),
+        ("-qF", "unused"),
+        ("--template", "unused"),
+        ("-t", "unused"),
+        ("--gpg-sign",),
+        ("-S",),
+        ("--edit",),
+        ("-e",),
+        ("--reedit-message", "HEAD"),
+        ("-c", "HEAD"),
+        ("--trailer", "Reviewed-by: Example"),
+    ],
+)
+def test_commit_options_require_opt_in(args):
+    git = Git()
+    with mock.patch("git.cmd.safer_popen", side_effect=AssertionError("Git must not run")) as popen:
+        with pytest.raises(UnsafeOptionError):
+            git.execute([Git.GIT_PYTHON_GIT_EXECUTABLE, "commit", *args])
+        popen.assert_not_called()
+
+    with mock.patch.object(Git, "execute", return_value="") as execute:
+        with pytest.raises(UnsafeOptionError):
+            git.commit(*args)
+        execute.assert_not_called()
+        git.commit(*args, allow_unsafe_options=True)
+        execute.assert_called_once()
+        assert execute.call_args.args[0][1:] == ["commit", *args]
+
+
+def test_commit_preserves_option_shaped_message_and_disabling_flags():
+    args = ("--allow-empty", "--message", "--gpg-sign", "--no-gpg-sign", "--no-edit")
+    with mock.patch.object(Git, "execute", return_value="") as execute:
+        Git().commit(*args)
+        execute.assert_called_once()
+        assert execute.call_args.args[0][1:] == ["commit", *args]

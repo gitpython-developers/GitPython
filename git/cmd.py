@@ -698,7 +698,20 @@ class Git:
         "restore": _unsafe_patch_options,
         "reset": _unsafe_patch_options,
         "add": unsafe_git_pathspec_from_file_options,
-        "commit": unsafe_git_pathspec_from_file_options,
+        "commit": unsafe_git_pathspec_from_file_options
+        + [
+            "--file",
+            "-F",
+            "--template",
+            "-t",
+            "--gpg-sign",
+            "-S",
+            "--edit",
+            "-e",
+            "--reedit-message",
+            "-c",
+            "--trailer",
+        ],
         "rm": unsafe_git_pathspec_from_file_options,
         "mv": unsafe_git_pathspec_from_file_options,
         "stash": unsafe_git_pathspec_from_file_options,
@@ -708,6 +721,7 @@ class Git:
     _clusterable_short_flags = {
         "blame": "46bceflnpqstvw",
         "checkout": "dflmq",
+        "commit": "ainopqsvz",
         "diff": _diff_short_flags,
         "diff-tree": _diff_short_flags,
         "diff-index": _diff_short_flags,
@@ -734,6 +748,7 @@ class Git:
         "--exit-code",
     )
     _flags_without_separate_value = {
+        "commit": ("-a", "-i", "-n", "-o", "-p", "-s", "-z", "--allow-empty", "--allow-empty-message", "--amend"),
         "diff": _diff_flags_without_separate_value,
         "diff-files": _diff_flags_without_separate_value,
         "diff-index": _diff_flags_without_separate_value,
@@ -746,6 +761,17 @@ class Git:
     }
     _diff_flags_with_separate_value = ("-G", "-S", "--dst-prefix", "--line-prefix", "--src-prefix")
     _flags_with_separate_value = {
+        "commit": (
+            "-m",
+            "-C",
+            "--message",
+            "--reuse-message",
+            "--author",
+            "--date",
+            "--cleanup",
+            "--fixup",
+            "--squash",
+        ),
         "diff": _diff_flags_with_separate_value,
         "diff-files": _diff_flags_with_separate_value,
         "diff-index": _diff_flags_with_separate_value,
