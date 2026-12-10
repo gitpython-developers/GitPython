@@ -740,6 +740,10 @@ class Git:
         "show": _diff_flags_without_separate_value,
         "mv": ("-k", "-n", "--dry-run", "--sparse", "--verbose"),
         "rm": ("-n", "--dry-run"),
+        "tag": ("-a", "--annotate", "--create-reflog", "--no-sign"),
+    }
+    _flags_with_separate_value = {
+        "tag": ("-m", "--message", "--cleanup", "--format", "--sort"),
     }
 
     def __getstate__(self) -> Dict[str, Any]:
@@ -1101,26 +1105,27 @@ class Git:
         # Pull and remote update pass operands to fetch without retaining `--`.
         forwards_operands = method in ("pull", "remote update")
         flags_without_separate_value = self._flags_without_separate_value.get(method, ())
+        flags_with_separate_value = self._flags_with_separate_value.get(method, ())
         options = []
-        previous = ""
-        for arg in args:
-            # A split option value may itself be `--`. Only stop at a separator
-            # when the preceding argument cannot take a separate value.
-            if (
-                arg == "--"
-                and not forwards_operands
-                and (
-                    not previous.startswith("-")
-                    or "=" in previous
-                    or previous.startswith("--no-")
-                    or previous in ("-", "--", "-f", "-q", "-v", "--cached", "--force", "--full-index", "--raw")
-                    or previous in flags_without_separate_value
-                )
-            ):
+        tokens = iter(args)
+        may_consume_next = False
+        for arg in tokens:
+            if arg == "--" and not forwards_operands and not may_consume_next:
                 break
             if arg.startswith("-"):
                 options.append(arg)
-            previous = arg
+            if not may_consume_next and arg in flags_with_separate_value:
+                next(tokens, None)
+                continue
+            # An ambiguous option might consume the next token, even `--`.
+            # Tag has value-taking options whose names begin with `--no-`.
+            may_consume_next = (
+                arg.startswith("-")
+                and "=" not in arg
+                and (method == "tag" or not arg.startswith("--no-"))
+                and arg not in ("-", "--", "-f", "-q", "-v", "--cached", "--force", "--full-index", "--raw")
+                and arg not in flags_without_separate_value
+            )
         self.check_unsafe_options(
             options,
             unsafe_options,

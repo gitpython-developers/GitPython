@@ -9,7 +9,7 @@ case "$1" in
         commit=$(printf unmerged | git commit-tree "$tree" -p HEAD)
         git update-ref refs/heads/unmerged "$commit"
         ;;
-    test_rename_head_cannot_select_current_branch|test_tag_operands_follow_option_terminator)
+    test_rename_head_cannot_select_current_branch|test_tag_operands_follow_option_terminator|test_tag_preserves_option_shaped_log_message)
         git commit --allow-empty -m initial
         ;;
     test_remote_ref_delete_preserves_operand)

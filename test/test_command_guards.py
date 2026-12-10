@@ -63,6 +63,23 @@ def test_git_execute_checks_direct_git_argv(global_options):
             popen.assert_not_called()
 
 
+@pytest.mark.parametrize(
+    "args",
+    [
+        ("-m", "--sign", "--edit"),
+        ("--message", "--sign", "--edit"),
+        ("--format", "-m", "--edit"),
+        ("--form", "-m", "--edit"),
+    ],
+)
+def test_tag_checks_flags_after_split_option_values(args):
+    with fixture_repo("command-guards.sh", "empty", write=False) as repo:
+        with mock.patch.object(Git, "execute") as execute:
+            with pytest.raises(UnsafeOptionError, match="--edit"):
+                repo.git.tag(*args)
+            execute.assert_not_called()
+
+
 def test_git_command_opt_in_applies_to_one_call():
     with fixture_repo("command-guards.sh", "empty", write=False) as repo:
         with mock.patch.object(Git, "execute", return_value="") as execute:

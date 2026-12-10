@@ -97,6 +97,12 @@ def test_tag_operands_follow_option_terminator(repo, tmp_path):
     assert repo.tags.topic.commit == commit
 
 
+@pytest.mark.parametrize("message", ["--sign", "-e", "--"])
+def test_tag_preserves_option_shaped_log_message(repo, message):
+    tag = TagReference.create(repo, "safe", logmsg=message)
+    assert tag.tag.message == message
+
+
 def test_remote_ref_delete_preserves_operand(repo, tmp_path):
     ref = RemoteReference(repo, "refs/remotes/--force")
     # Exercise the CLI fallback's option boundary even with GixPython installed.
