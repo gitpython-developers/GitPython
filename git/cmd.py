@@ -718,6 +718,29 @@ class Git:
         "show": _diff_short_flags,
         "tag": "46adefilnqsv",
     }
+    # These diff options take no value or accept a value only when attached.
+    _diff_flags_without_separate_value = (
+        "-p",
+        "-u",
+        "-U",
+        "--patch",
+        "--unified",
+        "--stat",
+        "--numstat",
+        "--shortstat",
+        "--name-only",
+        "--name-status",
+    )
+    _flags_without_separate_value = {
+        "diff": _diff_flags_without_separate_value,
+        "diff-files": _diff_flags_without_separate_value,
+        "diff-index": _diff_flags_without_separate_value,
+        "diff-tree": _diff_flags_without_separate_value,
+        "log": _diff_flags_without_separate_value,
+        "show": _diff_flags_without_separate_value,
+        "mv": ("-k", "-n", "--dry-run", "--sparse", "--verbose"),
+        "rm": ("-n", "--dry-run"),
+    }
 
     def __getstate__(self) -> Dict[str, Any]:
         return {**getattr(self, "__dict__", {}), **slots_to_dict(self, exclude=self._excluded_)}
@@ -1077,6 +1100,7 @@ class Git:
             return
         # Pull and remote update pass operands to fetch without retaining `--`.
         forwards_operands = method in ("pull", "remote update")
+        flags_without_separate_value = self._flags_without_separate_value.get(method, ())
         options = []
         previous = ""
         for arg in args:
@@ -1090,6 +1114,7 @@ class Git:
                     or "=" in previous
                     or previous.startswith("--no-")
                     or previous in ("-", "--", "-f", "-q", "-v", "--cached", "--force", "--full-index", "--raw")
+                    or previous in flags_without_separate_value
                 )
             ):
                 break

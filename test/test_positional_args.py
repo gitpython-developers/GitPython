@@ -109,10 +109,26 @@ def test_remote_ref_delete_preserves_operand(repo, tmp_path):
     assert not ref.is_valid()
 
 
-def test_move_treats_option_shaped_source_as_filename(repo, tmp_path):
-    assert repo.index.move(["--force", "destination"]) == [("--force", "destination")]
+@pytest.mark.parametrize("flag", ["-p", "--stat"])
+@pytest.mark.parametrize("execute", [False, True])
+def test_diff_treats_option_shaped_path_as_filename(repo, tmp_path, flag, execute):
+    name = "--output=literal-file"
+    (tmp_path / name).write_text("updated content\n")
+    args = [flag, "--", name]
+    if execute:
+        diff = repo.git.execute([Git.GIT_PYTHON_GIT_EXECUTABLE, "diff", *args])
+    else:
+        diff = repo.git.diff(*args)
+    assert name in diff
+    assert not (tmp_path / "literal-file").exists()
+
+
+@pytest.mark.parametrize("source", ["--force", "--pathspec-from-file"])
+@pytest.mark.parametrize("skip_errors", [False, True])
+def test_move_treats_option_shaped_source_as_filename(repo, tmp_path, source, skip_errors):
+    assert repo.index.move([source, "destination"], skip_errors=skip_errors) == [(source, "destination")]
     assert (tmp_path / "destination").read_text() == "literal source"
-    assert not (tmp_path / "--force").exists()
+    assert not (tmp_path / source).exists()
 
 
 def test_move_cannot_override_overwrite_protection(repo, tmp_path):

@@ -16,9 +16,13 @@ case "$1" in
         git commit --allow-empty -m initial
         git update-ref refs/remotes/--force HEAD
         ;;
+    test_diff_treats_option_shaped_path_as_filename)
+        printf 'initial content\n' > ./--output=literal-file
+        git add -- --output=literal-file
+        ;;
     test_move_treats_option_shaped_source_as_filename)
-        printf 'literal source' > ./--force
-        git add -- --force
+        for name in --force --pathspec-from-file; do printf 'literal source' > "$name"; done
+        git add -- --force --pathspec-from-file
         ;;
     test_move_cannot_override_overwrite_protection)
         for name in --force source destination; do printf '%s' "$name" > "$name"; done
