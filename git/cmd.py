@@ -730,6 +730,8 @@ class Git:
         "--shortstat",
         "--name-only",
         "--name-status",
+        "--binary",
+        "--exit-code",
     )
     _flags_without_separate_value = {
         "diff": _diff_flags_without_separate_value,

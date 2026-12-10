@@ -115,16 +115,18 @@ def test_remote_ref_delete_preserves_operand(repo, tmp_path):
     assert not ref.is_valid()
 
 
-@pytest.mark.parametrize("flag", ["-p", "--stat"])
+@pytest.mark.parametrize("flag, expected_status", [("-p", 0), ("--stat", 0), ("--binary", 0), ("--exit-code", 1)])
 @pytest.mark.parametrize("execute", [False, True])
-def test_diff_treats_option_shaped_path_as_filename(repo, tmp_path, flag, execute):
+def test_diff_treats_option_shaped_path_as_filename(repo, tmp_path, flag, expected_status, execute):
     name = "--output=literal-file"
     (tmp_path / name).write_text("updated content\n")
     args = [flag, "--", name]
+    output_options = {"with_extended_output": True, "with_exceptions": False}
     if execute:
-        diff = repo.git.execute([Git.GIT_PYTHON_GIT_EXECUTABLE, "diff", *args])
+        status, diff, _ = repo.git.execute([Git.GIT_PYTHON_GIT_EXECUTABLE, "diff", *args], **output_options)
     else:
-        diff = repo.git.diff(*args)
+        status, diff, _ = repo.git.diff(*args, **output_options)
+    assert status == expected_status
     assert name in diff
     assert not (tmp_path / "literal-file").exists()
 
