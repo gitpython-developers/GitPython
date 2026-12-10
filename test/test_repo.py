@@ -807,7 +807,7 @@ class TestRepo(TestBase):
     @mock.patch.object(Git, "_call_process_safe")
     def test_blame_accepts_rev_opts(self, git):
         expected_args = ["blame", "HEAD", "-M", "-C", "-C", "--no-textconv", "--", "README.md"]
-        boilerplate_kwargs = {"p": True, "stdout_as_string": False}
+        boilerplate_kwargs = {"p": True, "stdout_as_string": False, "allow_unsafe_options": False}
         git.return_value = b""
         self.rorepo.blame("HEAD", "README.md", rev_opts=["-M", "-C", "-C"])
         git.assert_called_once_with(*expected_args, **boilerplate_kwargs)

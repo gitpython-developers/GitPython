@@ -254,12 +254,6 @@ class Diffable:
             an instance of :class:`~git.objects.tree.Tree` or
             :class:`~git.objects.commit.Commit`, or a git command error will occur.
         """
-        if not allow_unsafe_options:
-            Git.check_unsafe_options(
-                options=Git._option_candidates([other], kwargs),
-                unsafe_options=self.repo.unsafe_git_diff_options,
-                clusterable_short_options="46abceflmnpqrstuvwzBCDMNRW",
-            )
 
         from git.refs.symbolic import SymbolicReference
 
@@ -314,7 +308,9 @@ class Diffable:
 
         kwargs["as_process"] = True
         args = self._process_diff_args(args)
-        proc = self.repo.git._call_process_safe(diff_cmd, *args, _config=["diff.mnemonicPrefix=false"], **kwargs)
+        proc = self.repo.git._call_process_safe(
+            diff_cmd, *args, _config=["diff.mnemonicPrefix=false"], allow_unsafe_options=allow_unsafe_options, **kwargs
+        )
 
         diff_method = Diff._index_from_patch_format if create_patch else Diff._index_from_raw_format
         index = diff_method(self.repo, proc)

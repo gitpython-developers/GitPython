@@ -1,5 +1,7 @@
 """High-level operands must not become Git options."""
 
+import io
+import tarfile
 from pathlib import Path
 from unittest import mock
 
@@ -97,6 +99,12 @@ def test_tag_operands_follow_option_terminator(repo, tmp_path):
     assert repo.tags.topic.commit == commit
 
 
+@pytest.mark.parametrize("message", ["--sign", "-e", "--"])
+def test_tag_preserves_option_shaped_log_message(repo, message):
+    tag = TagReference.create(repo, "safe", logmsg=message)
+    assert tag.tag.message == message
+
+
 def test_remote_ref_delete_preserves_operand(repo, tmp_path):
     ref = RemoteReference(repo, "refs/remotes/--force")
     # Exercise the CLI fallback's option boundary even with GixPython installed.
@@ -109,10 +117,64 @@ def test_remote_ref_delete_preserves_operand(repo, tmp_path):
     assert not ref.is_valid()
 
 
-def test_move_treats_option_shaped_source_as_filename(repo, tmp_path):
-    assert repo.index.move(["--force", "destination"]) == [("--force", "destination")]
+@pytest.mark.parametrize(
+    "flag, expected_status",
+    [
+        ("-p", 0),
+        ("--stat", 0),
+        ("--binary", 0),
+        ("--exit-code", 1),
+        ("-R", 0),
+        ("-M", 0),
+        ("--find-renames", 0),
+        ("--ignore-space-at-eol", 0),
+    ],
+)
+@pytest.mark.parametrize("execute", [False, True])
+def test_diff_treats_option_shaped_path_as_filename(repo, tmp_path, flag, expected_status, execute):
+    name = "--output=literal-file"
+    (tmp_path / name).write_text("updated content\n")
+    args = [flag, "--", name]
+    output_options = {"with_extended_output": True, "with_exceptions": False}
+    if execute:
+        status, diff, _ = repo.git.execute([Git.GIT_PYTHON_GIT_EXECUTABLE, "diff", *args], **output_options)
+    else:
+        status, diff, _ = repo.git.diff(*args, **output_options)
+    assert status == expected_status
+    assert name in diff
+    assert not (tmp_path / "literal-file").exists()
+
+
+@pytest.mark.parametrize("execute", [False, True])
+def test_diff_treats_split_search_value_as_literal_after_rename_flag(repo, tmp_path, execute):
+    pattern = "--output=needle"
+    (tmp_path / "source").write_text(f"{pattern}\n")
+    args = ["-M", "-S", pattern, "--", "source"]
+    if execute:
+        diff = repo.git.execute([Git.GIT_PYTHON_GIT_EXECUTABLE, "diff", *args])
+    else:
+        diff = repo.git.diff(*args)
+    assert f"+{pattern}" in diff
+
+
+def test_archive_preserves_attached_option_shaped_prefix(repo):
+    prefix = "--output=literal/"
+    data = repo.git.archive("--format=tar", f"--prefix={prefix}", "HEAD", stdout_as_string=False)
+    with tarfile.open(fileobj=io.BytesIO(data), mode="r:") as archive:
+        assert f"{prefix}source" in archive.getnames()
+
+    with mock.patch.object(Git, "execute") as execute:
+        with pytest.raises(UnsafeOptionError, match="--output"):
+            repo.git.archive("--prefix", "--output")
+        execute.assert_not_called()
+
+
+@pytest.mark.parametrize("source", ["--force", "--pathspec-from-file"])
+@pytest.mark.parametrize("skip_errors", [False, True])
+def test_move_treats_option_shaped_source_as_filename(repo, tmp_path, source, skip_errors):
+    assert repo.index.move([source, "destination"], skip_errors=skip_errors) == [(source, "destination")]
     assert (tmp_path / "destination").read_text() == "literal source"
-    assert not (tmp_path / "--force").exists()
+    assert not (tmp_path / source).exists()
 
 
 def test_move_cannot_override_overwrite_protection(repo, tmp_path):

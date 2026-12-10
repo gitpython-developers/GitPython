@@ -43,19 +43,7 @@ class TagReference(Reference):
 
     __slots__ = ()
 
-    unsafe_git_tag_options = [
-        "--file",
-        "-F",
-        "--sign",
-        "-s",
-        "--local-user",
-        "-u",
-        "--verify",
-        "-v",
-        "--edit",
-        "-e",
-        "--trailer",
-    ]
+    unsafe_git_tag_options = Git._unsafe_command_options["tag"]
 
     _common_default = "tags"
     _common_path_default = Reference._common_path_default + "/" + _common_default
@@ -151,12 +139,7 @@ class TagReference(Reference):
         if legacy_ref:
             reference = legacy_ref
 
-        if not allow_unsafe_options:
-            Git.check_unsafe_options(
-                options=Git._option_candidates([path, reference], kwargs),
-                unsafe_options=cls.unsafe_git_tag_options,
-                clusterable_short_options="46adefilnqsv",
-            )
+        repo.git._check_command_options("tag", kwargs=kwargs, allow_unsafe_options=allow_unsafe_options)
 
         if "message" in kwargs and kwargs["message"]:
             kwargs["m"] = kwargs["message"]
@@ -173,7 +156,9 @@ class TagReference(Reference):
         reference = Git._check_revision(reference)
         oid = repo.rev_parse(reference).hexsha
         options = [] if allow_unsafe_options else ["--no-sign"]
-        repo.git._call_process_safe("tag", *options, "--", name, oid, **kwargs)
+        repo.git._call_process_safe(
+            "tag", *options, "--", name, oid, allow_unsafe_options=allow_unsafe_options, **kwargs
+        )
         return TagReference(repo, "%s/%s" % (cls._common_path_default, path))
 
     @classmethod

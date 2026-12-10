@@ -96,11 +96,6 @@ class HEAD(SymbolicReference):
         :return:
             self
         """
-        if not allow_unsafe_options:
-            Git.check_unsafe_options(
-                options=Git._option_candidates([commit], kwargs),
-                unsafe_options=Git.unsafe_git_pathspec_from_file_options + ["--patch", "-p"],
-            )
         mode: Union[str, None]
         mode = "--soft"
         if index:
@@ -122,7 +117,9 @@ class HEAD(SymbolicReference):
 
         try:
             oid = self.repo.rev_parse(Git._check_revision(commit)).hexsha
-            self.repo.git._call_process_safe("reset", mode, oid, "--", paths, **kwargs)
+            self.repo.git._call_process_safe(
+                "reset", mode, oid, "--", paths, allow_unsafe_options=allow_unsafe_options, **kwargs
+            )
         except GitCommandError as e:
             # git nowadays may use 1 as status to indicate there are still unstaged
             # modifications after the reset.
@@ -301,11 +298,7 @@ class Head(Reference):
         """
         if not isinstance(force, bool):
             raise TypeError("force must be a bool")
-        if not allow_unsafe_options:
-            Git.check_unsafe_options(
-                options=Git._option_candidates([self], kwargs),
-                unsafe_options=Git.unsafe_git_pathspec_from_file_options + ["--patch", "-p"],
-            )
+        self.repo.git._check_command_options("checkout", kwargs=kwargs, allow_unsafe_options=allow_unsafe_options)
         kwargs["f"] = force
         if kwargs["f"] is False:
             kwargs.pop("f")
@@ -315,7 +308,7 @@ class Head(Reference):
         for option in ("b", "B", "orphan"):
             if option in kwargs:
                 Git._check_operand(kwargs[option], "branch")
-        self.repo.git._call_process_safe("checkout", name, "--", **kwargs)
+        self.repo.git._call_process_safe("checkout", name, "--", allow_unsafe_options=allow_unsafe_options, **kwargs)
         if self.repo.head.is_detached:
             return self.repo.head
         else:

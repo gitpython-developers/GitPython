@@ -83,11 +83,7 @@ class Commit(base.Object, TraversableIterableObj, Diffable):
     # INVARIANTS
     default_encoding = "UTF-8"
 
-    # Options to :manpage:`git-rev-list(1)` that can overwrite files.
-    unsafe_git_rev_options = [
-        "--output",
-        "-o",
-    ]
+    unsafe_git_rev_options = Git._unsafe_command_options["rev-list"]
 
     type: Literal["commit"] = "commit"
 
@@ -385,19 +381,17 @@ class Commit(base.Object, TraversableIterableObj, Diffable):
         :return:
             An int defining the number of reachable commits
         """
-        if not allow_unsafe_options:
-            Git.check_unsafe_options(
-                options=Git._option_candidates([], kwargs), unsafe_options=self.unsafe_git_rev_options
-            )
 
         # Yes, it makes a difference whether empty paths are given or not in our case as
         # the empty paths version will ignore merge commits for some reason.
         native = _backend.history(self.repo.git, self.hexsha, paths, kwargs, count=True)
         if native is not NotImplemented:
             return native
-        if paths:
-            return len(self.repo.git._call_process_safe("rev_list", self.hexsha, "--", paths, **kwargs).splitlines())
-        return len(self.repo.git._call_process_safe("rev_list", self.hexsha, **kwargs).splitlines())
+        path_args = ("--", paths) if paths else ()
+        output = self.repo.git._call_process_safe(
+            "rev_list", self.hexsha, *path_args, allow_unsafe_options=allow_unsafe_options, **kwargs
+        )
+        return len(output.splitlines())
 
     @property
     def name_rev(self) -> str:
@@ -447,11 +441,6 @@ class Commit(base.Object, TraversableIterableObj, Diffable):
             raise ValueError("--pretty cannot be used as parsing expects single sha's only")
         # END handle pretty
 
-        if not allow_unsafe_options:
-            Git.check_unsafe_options(
-                options=Git._option_candidates([rev], kwargs), unsafe_options=cls.unsafe_git_rev_options
-            )
-
         # Use -- in all cases, to prevent possibility of ambiguous arguments.
         # See https://github.com/gitpython-developers/GitPython/issues/264.
 
@@ -471,7 +460,9 @@ class Commit(base.Object, TraversableIterableObj, Diffable):
         native = _backend.history(repo.git, rev, paths, kwargs)
         if native is not NotImplemented:
             return (cls(repo, hex_to_bin(oid)) for oid in native)
-        proc = repo.git._call_process_safe("rev_list", rev, args_list, as_process=True, **kwargs)
+        proc = repo.git._call_process_safe(
+            "rev_list", rev, args_list, as_process=True, allow_unsafe_options=allow_unsafe_options, **kwargs
+        )
         return cls._iter_from_process_or_stream(repo, proc)
 
     def iter_parents(self, paths: Union[PathLike, Sequence[PathLike]] = "", **kwargs: Any) -> Iterator["Commit"]:
@@ -643,7 +634,7 @@ class Commit(base.Object, TraversableIterableObj, Diffable):
         encoding: str = default_encoding,
     ) -> str:
         message_bytes = message if isinstance(message, bytes) else message.encode(encoding, errors="strict")
-        Git.check_unsafe_options(list(trailer_args), ["--in-place"])
+        repo.git._check_command_options("interpret_trailers", trailer_args)
         if "--parse" not in trailer_args:
             status, _output, error = repo.git._call_process_safe(
                 "config",
