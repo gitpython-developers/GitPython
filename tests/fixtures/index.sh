@@ -96,6 +96,15 @@ case "$scenario" in
         fi
         cp "$inputs/polyglot" "$hooks/pre-commit"
         ;;
+    unmerged)
+        printf keep >repo/keep
+        git -C repo add keep
+        ours=$(printf ours | git -C repo hash-object -w --stdin)
+        theirs=$(printf theirs | git -C repo hash-object -w --stdin)
+        for name in first second; do
+            printf '100644 %s 2\t%s\n100644 %s 3\t%s\n' "$ours" "$name" "$theirs" "$name"
+        done | git -C repo update-index --index-info
+        ;;
     extended-index)
         printf hello >repo/file.txt
         printf world >repo/file2.txt

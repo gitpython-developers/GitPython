@@ -638,8 +638,9 @@ class IndexFile(LazyMixin, git_diff.Diffable):
         """
         entries = []
         names = set()
+        stage_zero = {entry.path for entry in self.iter_entries() if entry.stage == 0}
         for blob in iter_blobs:
-            if blob.path in names or any(e.path == blob.path and e.stage == 0 for e in self.iter_entries()):
+            if blob.path in names or blob.path in stage_zero:
                 raise ValueError("Path %r already exists at stage 0" % str(blob.path))
             names.add(blob.path)
             entries.append(BaseIndexEntry.from_blob(blob))
