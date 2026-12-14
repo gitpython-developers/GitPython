@@ -609,8 +609,15 @@ class Git:
      g.init()                   # calls 'git init' program
      rval = g.ls_files()        # calls 'git ls-files' program
 
-    Git subcommand calls reject known unsafe options by default. Pass
-    ``allow_unsafe_options=True`` to permit them for a single call.
+    GitPython's higher-level APIs reject known unsafe options by default for the Git
+    subcommands they invoke. Direct subcommand calls can also trigger those checks,
+    including when :meth:`execute` recognizes a Git invocation in an argument
+    sequence. Where supported, pass ``allow_unsafe_options=True`` to permit those
+    options for a single call.
+
+    When calling commands directly through this class, restrict the commands,
+    arguments, options, and process settings your application accepts. Validate
+    untrusted values for the specific command before passing them as arguments.
 
     Debugging:
 
