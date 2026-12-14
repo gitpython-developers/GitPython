@@ -500,16 +500,18 @@ class IndexFile(LazyMixin, git_diff.Diffable):
             # END glob handling
             try:
                 for root, dirs, files in os.walk(abs_path, onerror=raise_exc):
-                    for dirname in dirs[:]:
+                    traversable_dirs = []
+                    for dirname in dirs:
                         directory = osp.join(root, dirname)
                         try:
                             _validate_repo_path(to_native_path_linux(osp.relpath(directory, r)))
                         except ValueError:
-                            dirs.remove(dirname)
                             continue
                         if osp.islink(directory):
-                            dirs.remove(dirname)
                             yield osp.relpath(directory, r)
+                        else:
+                            traversable_dirs.append(dirname)
+                    dirs[:] = traversable_dirs
                     for rela_file in files:
                         # Add relative paths only.
                         yield osp.join(root.replace(rs, ""), rela_file)
