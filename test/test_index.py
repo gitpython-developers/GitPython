@@ -1012,6 +1012,7 @@ class TestIndex(TestBase):
     def test_add_directory_stages_directory_symlinks_without_descending(self):
         if not symlinks_supported():
             pytest.skip("Symlinks unavailable")
+        # Native fixture copies dereference symlinks.
         with fixture_repo("index.sh", "directory-add", write=True, execute=True) as repo:
             entries = repo.index.add(["stage"])
             assert [entry.path for entry in entries] == [
