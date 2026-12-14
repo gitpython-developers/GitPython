@@ -1009,6 +1009,23 @@ class TestIndex(TestBase):
             repo.index.add([osp.join(repo.working_tree_dir, "[.exe")])
             repo.index.commit("Added [.exe")
 
+    def test_add_directory_stages_directory_symlinks_without_descending(self):
+        if not symlinks_supported():
+            pytest.skip("Symlinks unavailable")
+        # Native fixture copies dereference symlinks.
+        with fixture_repo("index.sh", "directory-add", write=True, execute=True) as repo:
+            entries = repo.index.add(["stage"])
+            assert [entry.path for entry in entries] == [
+                "stage/linked",
+                "stage/top.txt",
+                "stage/nested/file.txt",
+            ]
+            assert {entry.path: entry.mode for entry in repo.index.iter_entries()} == {
+                "stage/linked": 0o120000,
+                "stage/top.txt": 0o100644,
+                "stage/nested/file.txt": 0o100644,
+            }
+
     @ddt.data(*product(("path", "glob", "blob", "entry"), (False, True)))
     @ddt.unpack
     def test_staging_never_reads_through_a_directory_symlink(self, kind, outside):

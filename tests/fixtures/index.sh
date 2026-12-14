@@ -41,6 +41,14 @@ case "$scenario" in
         printf 'private data' >"$target/secret"
         ln -s "$link" repo/link
         ;;
+    directory-add)
+        gix_testtools_require_symlinks
+        mkdir -p repo/stage/nested repo/target
+        printf data >repo/stage/top.txt
+        printf nested >repo/stage/nested/file.txt
+        printf target >repo/target/untouched.txt
+        ln -s ../target repo/stage/linked
+        ;;
     gitmodules-link)
         source=.gitmodules
         if test "$2" = True; then source=safe-link; fi
