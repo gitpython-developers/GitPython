@@ -211,6 +211,23 @@ class TestIndex(TestBase):
                 assert Path(index.path).read_bytes() == before
                 assert not Path(str(index.path) + ".lock").exists()
 
+    def test_resolve_blobs_checks_stage_zero_once_per_batch(self):
+        with fixture_repo("index.sh", "unmerged", write=True) as repo:
+            index = repo.index
+            blobs = [stages[0][1] for stages in index.unmerged_blobs().values()]
+            assert len(blobs) == 2
+
+            with pytest.raises(ValueError, match="already exists at stage 0"):
+                index.resolve_blobs(iter([blobs[0], blobs[0]]))
+
+            with mock.patch.object(IndexFile, "iter_entries", wraps=index.iter_entries) as scan:
+                index.resolve_blobs(iter(blobs))
+                scan.assert_called_once_with()
+
+            assert set(index.entries) == {("first", 0), ("second", 0), ("keep", 0)}
+            with pytest.raises(ValueError, match="already exists at stage 0"):
+                index.resolve_blobs(iter(blobs))
+
     def test_index_rejects_silently_ignored_entries_atomically(self):
         call = Git._call_process_safe
 
