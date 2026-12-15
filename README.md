@@ -75,7 +75,7 @@ This project is in **maintenance mode**, which means that
 - …there will be no bug fixes, unless they are relevant to the safety of users, or contributed
 - …issues will be responded to with waiting times of up to a month
 
-The project is open to contributions of all kinds, as well as new maintainers.
+The project is open to contributions of all kinds.
 
 ### REQUIREMENTS
 
