@@ -113,6 +113,13 @@ case "$scenario" in
             printf '100644 %s 2\t%s\n100644 %s 3\t%s\n' "$ours" "$name" "$theirs" "$name"
         done | git -C repo update-index --index-info
         ;;
+    reset-paths)
+        for name in first second keep; do printf committed >"repo/$name"; done
+        git -C repo add -A
+        git -C repo commit -qm 'Add files'
+        for name in first second keep added; do printf staged >"repo/$name"; done
+        git -C repo add -A
+        ;;
     extended-index)
         printf hello >repo/file.txt
         printf world >repo/file2.txt

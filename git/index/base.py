@@ -1584,12 +1584,10 @@ class IndexFile(LazyMixin, git_diff.Diffable):
                 self._data = new_inst._data
             else:
                 paths = [self._to_relative_path(path) for path in paths]
-                entries = []
-                for path in paths:
-                    try:
-                        entries.append(new_inst.entry(path))
-                    except KeyError:
-                        pass
+                # Read the index once, as each call to `entry()` would read it entirely.
+                available = new_inst.entries
+                keys = [(os.fspath(path), 0) for path in paths]
+                entries = [available[key] for key in keys if key in available]
                 self._update_entries(entries, paths)
             self.write()
         except BaseException:

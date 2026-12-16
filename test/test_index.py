@@ -228,6 +228,26 @@ class TestIndex(TestBase):
             with pytest.raises(ValueError, match="already exists at stage 0"):
                 index.resolve_blobs(iter(blobs))
 
+    def test_reset_paths_reads_the_index_once(self):
+        with fixture_repo("index.sh", "reset-paths", write=True) as repo:
+            index = repo.index
+            staged = index.entries
+            committed = {blob.path: blob.binsha for blob in repo.head.commit.tree}
+
+            with mock.patch.object(
+                IndexFile, "iter_entries", autospec=True, side_effect=IndexFile.iter_entries
+            ) as scan:
+                index.reset(paths=iter(["first", osp.join(repo.working_dir, "second"), "first", "added"]))
+                assert scan.call_count == 1
+
+            # The path missing from the commit is removed, and the one not asked for stays staged.
+            assert {path: entry.binsha for (path, _), entry in index.entries.items()} == {
+                "first": committed["first"],
+                "second": committed["second"],
+                "keep": staged["keep", 0].binsha,
+            }
+            assert staged["keep", 0].binsha != committed["keep"]
+
     def test_index_rejects_silently_ignored_entries_atomically(self):
         call = Git._call_process_safe
 
