@@ -12,6 +12,9 @@ The following is a short step-by-step rundown of what one typically would do to 
 
 ## Submission requirements
 
+The `gitdb` and `smmap` packages are deprecated and unmaintained. The project
+no longer accepts pull requests for either package.
+
 Every issue and pull request must address a problem that actually occurs in
 downstream software using GitPython. Identify the affected software. In the
 pull request description, explicitly state the problem the change fixes or link

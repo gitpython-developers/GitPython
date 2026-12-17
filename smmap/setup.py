@@ -29,7 +29,7 @@ setup(
     zip_safe=True,
     python_requires=">=3.7",
     classifiers=[
-        "Development Status :: 5 - Production/Stable",
+        "Development Status :: 7 - Inactive",
         "Environment :: Console",
         "Intended Audience :: Developers",
         "Operating System :: OS Independent",

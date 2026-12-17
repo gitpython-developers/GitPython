@@ -1,6 +1,12 @@
 GitDB
 =====
 
+.. warning::
+
+    ``gitdb`` is deprecated and unmaintained. The project no longer accepts
+    pull requests for this package. GitPython still depends on it for shared
+    types, exceptions, and utilities.
+
 GitDB allows you to access bare git repositories for reading and writing. It aims at allowing full access to loose objects as well as packs with performance and scalability in mind. It operates exclusively on streams, allowing to handle large objects with a small memory footprint.
 
 Installation
@@ -38,6 +44,9 @@ REQUIREMENTS
 SOURCE
 ======
 
+.. image:: https://github.com/gitpython-developers/GitPython/actions/workflows/dependencies.yml/badge.svg
+    :target: https://github.com/gitpython-developers/GitPython/actions/workflows/dependencies.yml
+
 The source is available in the GitPython repository on GitHub:
 
 https://github.com/gitpython-developers/GitPython/tree/main/gitdb
@@ -48,14 +57,6 @@ from scratch with packed and loose objects; no source checkout history is needed
 Run the tests with::
 
  pytest
-
-DEVELOPMENT
-===========
-
-.. image:: https://github.com/gitpython-developers/GitPython/actions/workflows/dependencies.yml/badge.svg
-    :target: https://github.com/gitpython-developers/GitPython/actions/workflows/dependencies.yml
-
-The library is considered mature, and not under active development. Its primary (known) use is in GitPython.
 
 INFRASTRUCTURE
 ==============
