@@ -872,20 +872,20 @@ class Remote(LazyMixin, IterableObj):
         # thus have a command character. Everything else we ignore.
         cmds = set(FetchInfo._flag_map.keys())
 
-        progress_handler = progress.new_message_handler()
+        stderr_lines: List[str] = []
         handle_process_output(
             proc,
             None,
-            progress_handler,
+            progress._new_stderr_handler(stderr_lines),
             finalizer=None,
             decode_streams=False,
             kill_after_timeout=kill_after_timeout,
         )
 
-        stderr_text = "\n".join(progress.error_lines)
-        proc.wait(stderr=stderr_text)
-        if stderr_text:
-            _logger.warning("Error lines received while fetching: %s", stderr_text)
+        error_text = "\n".join(progress.error_lines)
+        proc.wait(stderr="\n".join(stderr_lines))
+        if error_text:
+            _logger.warning("Error lines received while fetching: %s", error_text)
 
         in_submodule = False
         for line in progress.other_lines:
@@ -939,14 +939,14 @@ class Remote(LazyMixin, IterableObj):
         # We hope stdout can hold all the data, it should...
         # Read the lines manually as it will use carriage returns between the messages
         # to override the previous one. This is why we read the bytes manually.
-        progress_handler = progress.new_message_handler()
+        stderr_lines: List[str] = []
         output: PushInfoList = PushInfoList()
         push_info_lines: List[str] = []
 
         handle_process_output(
             proc,
             push_info_lines.append,
-            progress_handler,
+            progress._new_stderr_handler(stderr_lines),
             finalizer=None,
             decode_streams=False,
             kill_after_timeout=kill_after_timeout,
@@ -958,17 +958,17 @@ class Remote(LazyMixin, IterableObj):
             except ValueError:
                 # Non-status lines are handled through stderr and the exit code below.
                 pass
-        stderr_text = "\n".join(progress.error_lines)
+        error_text = "\n".join(progress.error_lines)
         try:
-            proc.wait(stderr=stderr_text)
+            proc.wait(stderr="\n".join(stderr_lines))
         except Exception as e:
             # This is different than fetch (which fails if there is any stderr
             # even if there is an output).
             if not output:
                 raise
-            elif stderr_text or proc._timeout_error:
-                if stderr_text:
-                    _logger.warning("Error lines received while pushing: %s", stderr_text)
+            elif error_text or proc._timeout_error:
+                if error_text:
+                    _logger.warning("Error lines received while pushing: %s", error_text)
                 output.error = e
 
         return output

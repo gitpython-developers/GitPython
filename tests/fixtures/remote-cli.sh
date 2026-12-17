@@ -62,4 +62,35 @@ case "$1" in
     quoted)
         git init --initial-branch=main parent
         ;;
+    remote-helper)
+        git clone source clone
+        git -C clone remote add helper nope::unreachable
+        ;;
+    remote-helper-stderr)
+        git clone source clone
+        git -C clone remote add helper stderr-fixture::unused
+        mkdir bin
+        cat >bin/git-remote-stderr-fixture <<'EOF'
+#!/bin/sh
+printf '%s\n' 'Counting objects: 2, done.' 'warning: 1 line adds whitespace errors.' >&2
+printf '\treport: 2026.txt\n' >&2
+exit 1
+EOF
+        chmod +x bin/git-remote-stderr-fixture
+        ;;
+    fetch-rejected)
+        git -C source branch other
+        git clone source clone
+        git -C clone remote set-url origin ../source
+        git -C clone config remote.origin.fetch 'refs/heads/*:refs/remotes/origin/*'
+        git -C source commit --amend --allow-empty -m rewritten
+        ;;
+    pull-untracked)
+        git clone source clone
+        git -C clone remote set-url origin ../source
+        printf 'source\n' >source/new.txt
+        git -C source add new.txt
+        git -C source commit -m 'add new.txt'
+        printf 'local\n' >clone/new.txt
+        ;;
 esac
