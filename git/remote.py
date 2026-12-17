@@ -86,25 +86,6 @@ def add_progress(
     return kwargs
 
 
-def _collect_messages(progress: RemoteProgress, messages: List[str]) -> Callable[[str], None]:
-    """Return a stderr handler for `progress` that also collects, in order, each line
-    it does not treat as progress.
-
-    Git explains many failures in lines that start with neither ``error:`` nor
-    ``fatal:``, such as output from ssh or a remote helper, or the paths listed after
-    an ``error:`` line. These lines belong in the :class:`~git.exc.GitCommandError`.
-    """
-    handle_line = progress.new_message_handler()
-
-    def handler(line: str) -> None:
-        known = len(progress.error_lines) + len(progress.other_lines)
-        handle_line(line)
-        if len(progress.error_lines) + len(progress.other_lines) > known:
-            messages.append(line.rstrip("\r\n"))
-
-    return handler
-
-
 # } END utilities
 
 
@@ -891,23 +872,20 @@ class Remote(LazyMixin, IterableObj):
         # thus have a command character. Everything else we ignore.
         cmds = set(FetchInfo._flag_map.keys())
 
-        messages: List[str] = []
+        stderr_lines: List[str] = []
         handle_process_output(
             proc,
             None,
-            _collect_messages(progress, messages),
+            progress._new_stderr_handler(stderr_lines),
             finalizer=None,
             decode_streams=False,
             kill_after_timeout=kill_after_timeout,
         )
 
-        # With `-v`, Git lists every ref it checked. Keep only rejected ones (`!`)
-        # in an error, so a failed fetch of many refs stays readable.
-        failure = [line for line in messages if not (line[:1] == " " and line[1:2] in cmds - {"!"})]
-        stderr_text = "\n".join(progress.error_lines)
-        proc.wait(stderr="\n".join(failure))
-        if stderr_text:
-            _logger.warning("Error lines received while fetching: %s", stderr_text)
+        error_text = "\n".join(progress.error_lines)
+        proc.wait(stderr="\n".join(stderr_lines))
+        if error_text:
+            _logger.warning("Error lines received while fetching: %s", error_text)
 
         in_submodule = False
         for line in progress.other_lines:
@@ -961,14 +939,14 @@ class Remote(LazyMixin, IterableObj):
         # We hope stdout can hold all the data, it should...
         # Read the lines manually as it will use carriage returns between the messages
         # to override the previous one. This is why we read the bytes manually.
-        messages: List[str] = []
+        stderr_lines: List[str] = []
         output: PushInfoList = PushInfoList()
         push_info_lines: List[str] = []
 
         handle_process_output(
             proc,
             push_info_lines.append,
-            _collect_messages(progress, messages),
+            progress._new_stderr_handler(stderr_lines),
             finalizer=None,
             decode_streams=False,
             kill_after_timeout=kill_after_timeout,
@@ -980,17 +958,17 @@ class Remote(LazyMixin, IterableObj):
             except ValueError:
                 # Non-status lines are handled through stderr and the exit code below.
                 pass
-        stderr_text = "\n".join(progress.error_lines)
+        error_text = "\n".join(progress.error_lines)
         try:
-            proc.wait(stderr="\n".join(messages))
+            proc.wait(stderr="\n".join(stderr_lines))
         except Exception as e:
             # This is different than fetch (which fails if there is any stderr
             # even if there is an output).
             if not output:
                 raise
-            elif stderr_text or proc._timeout_error:
-                if stderr_text:
-                    _logger.warning("Error lines received while pushing: %s", stderr_text)
+            elif error_text or proc._timeout_error:
+                if error_text:
+                    _logger.warning("Error lines received while pushing: %s", error_text)
                 output.error = e
 
         return output

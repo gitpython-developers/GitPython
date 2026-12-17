@@ -165,17 +165,31 @@ def test_remote_errors_keep_remote_helper_output(remote_fixture, operation):
     assert stderr.index("remote-nope") < stderr.index("fatal: remote helper 'nope' aborted session")
 
 
+@pytest.mark.parametrize("operation", ["fetch", "pull", "push"])
+@pytest.mark.parametrize("remote_fixture", [("remote-helper-stderr",)], indirect=True)
+def test_remote_errors_keep_diagnostics_that_resemble_progress(remote_fixture, operation):
+    env = {"PATH": os.pathsep.join((str(remote_fixture / "bin"), os.environ["PATH"]))}
+    progress = mock.Mock()
+    with Repo(remote_fixture / "clone") as clone:
+        remote = clone.remote("helper")
+        with pytest.raises(GitCommandError) as info:
+            getattr(remote, operation)("main", progress=progress, env=env)
+    stderr = info.value.stderr
+    assert "warning: 1 line adds whitespace errors.\n\treport: 2026.txt\n" in stderr
+    assert "Counting objects: 2, done." not in stderr
+    progress.assert_called_once()
+
+
 @pytest.mark.parametrize("progress", [None, lambda *args: None])
 @pytest.mark.parametrize("remote_fixture", [("fetch-rejected",)], indirect=True)
-def test_rejected_fetch_error_names_only_the_rejected_ref(remote_fixture, progress):
+def test_rejected_fetch_error_keeps_all_ref_statuses(remote_fixture, progress):
     with Repo(remote_fixture / "clone") as clone:
         with pytest.raises(GitCommandError) as info:
             clone.remote().fetch(progress=progress)
     stderr = info.value.stderr
     assert "! [rejected]" in stderr
     assert "(non-fast-forward)" in stderr
-    assert "[up to date]" not in stderr
-    assert "objects:" not in stderr
+    assert "= [up to date]" in stderr
 
 
 @pytest.mark.parametrize("remote_fixture", [("pull-untracked",)], indirect=True)

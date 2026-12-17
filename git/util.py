@@ -700,6 +700,7 @@ class RemoteProgress:
     __slots__ = (
         "_cur_line",
         "_seen_ops",
+        "_line_was_progress",
         "error_lines",  # Lines that started with 'error:' or 'fatal:'.
         "other_lines",  # Lines not denoting progress (i.e.g. push-infos).
     )
@@ -709,6 +710,7 @@ class RemoteProgress:
     def __init__(self) -> None:
         self._seen_ops: List[int] = []
         self._cur_line: Optional[str] = None
+        self._line_was_progress = False
         self.error_lines: List[str] = []
         self.other_lines: List[str] = []
 
@@ -800,6 +802,7 @@ class RemoteProgress:
         # END end message handling
         message = message.strip(self.TOKEN_SEPARATOR)
 
+        self._line_was_progress = True
         self.update(
             op_code,
             cur_count and float(cur_count),
@@ -819,6 +822,20 @@ class RemoteProgress:
             self._parse_progress_line(line.rstrip(b"\r\n") if isinstance(line, bytes) else line.rstrip("\r\n"))
 
         # END handler
+
+        return handler
+
+    def _new_stderr_handler(self, stderr_lines: List[str]) -> Callable[[str], None]:
+        """Forward stderr to the progress handler and keep lines it doesn't recognize as progress."""
+        handle_line = self.new_message_handler()
+
+        def handler(line: str) -> None:
+            self._line_was_progress = False
+            try:
+                handle_line(line)
+            finally:
+                if not self._line_was_progress:
+                    stderr_lines.append(line.rstrip("\r\n"))
 
         return handler
 
