@@ -5,6 +5,12 @@
 
 Welcome to smmap's documentation!
 =================================
+
+.. warning::
+
+   ``smmap`` is deprecated and unmaintained. The project no longer accepts
+   pull requests for this package. ``gitdb`` still depends on ``smmap``.
+
 **smmap** is a pure python implementation of a sliding memory map to help unifying memory mapped access on 32 and 64 bit systems and to help managing resources more efficiently.
 
 Contents:

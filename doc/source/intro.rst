@@ -15,13 +15,19 @@ Requirements
 
 * `Python`_ >= 3.8
 * `Git`_ 2.52 or newer
-* `GitDB`_ - shared data types and utilities
+* `gitdb`_ - shared data types, exceptions, and utilities
 * `typing_extensions`_ >= 3.7.3.4 (if python < 3.10)
 
 .. _Python: https://www.python.org
 .. _Git: https://git-scm.com/
-.. _GitDB: https://pypi.python.org/pypi/gitdb
+.. _gitdb: https://pypi.org/project/gitdb/
 .. _typing_extensions: https://pypi.org/project/typing-extensions/
+
+.. warning::
+
+   The ``gitdb`` and ``smmap`` packages are deprecated and unmaintained. The
+   project no longer accepts pull requests for either package. GitPython still
+   depends on ``gitdb``, which requires ``smmap``.
 
 Installing GitPython
 ====================
@@ -51,7 +57,7 @@ script:
 
     # python setup.py install
 
-.. note:: In this case, you have to manually install `GitDB`_ as well. It would be recommended to use the :ref:`git source repository <source-code-label>` in that case.
+.. note:: In this case, you have to manually install `gitdb`_ as well. It would be recommended to use the :ref:`git source repository <source-code-label>` in that case.
 
 Limitations
 ===========

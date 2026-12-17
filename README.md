@@ -75,7 +75,12 @@ This project is in **maintenance mode**, which means that
 - …there will be no bug fixes, unless they are relevant to the safety of users, or contributed
 - …issues will be responded to with waiting times of up to a month
 
-The project is open to contributions of all kinds.
+GitPython accepts contributions.
+
+The `gitdb` and `smmap` packages are deprecated and unmaintained. The project
+no longer accepts pull requests for either package. Git and GixPython handle
+repository object storage. GitPython still uses `gitdb` for shared types,
+exceptions, and utilities, and depends on `smmap` through `gitdb`.
 
 ### REQUIREMENTS
 
@@ -136,17 +141,16 @@ pip install -e ".[test]"
 
 In the less common case that you do not want to install test dependencies, `pip install -e .` can be used instead.
 
-#### With editable *dependencies* (not preferred, and rarely needed)
+#### Testing with editable dependencies
 
-GitPython, [gitdb](gitdb), and [smmap](smmap) live in this repository as independently packaged projects. To work on all three at once, install each one editably in the same virtual environment:
+To test against this checkout's dependency sources, install GitPython alongside
+[gitdb](gitdb) and [smmap](smmap) in the same virtual environment.
 
 ```sh
 pip install -e smmap -e gitdb -e ".[test]"
 ```
 
 You can use `pip list` to check which packages are installed editably and which are installed normally.
-
-To reiterate, this approach should only rarely be used. For most development it is preferable to allow the gitdb and smmap dependencices to be retrieved automatically from PyPI in their latest stable packaged versions.
 
 ### Limitations
 

@@ -21,11 +21,14 @@ setup(
     license="BSD License",
     zip_safe=False,
     install_requires=['smmap>=3.0.1,<6'],
-    long_description="""GitDB is a pure-Python git object database""",
+    long_description=(
+        "GitDB is a deprecated and unmaintained pure-Python Git object database. "
+        "The project no longer accepts pull requests for this package."
+    ),
     python_requires='>=3.7',
     # See https://pypi.python.org/pypi?%3Aaction=list_classifiers
     classifiers=[
-        "Development Status :: 5 - Production/Stable",
+        "Development Status :: 7 - Inactive",
         "Environment :: Console",
         "Intended Audience :: Developers",
         "Operating System :: OS Independent",

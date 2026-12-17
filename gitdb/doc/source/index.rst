@@ -6,6 +6,12 @@
 Welcome to GitDB's documentation!
 =================================
 
+.. warning::
+
+   ``gitdb`` is deprecated and unmaintained. The project no longer accepts
+   pull requests for this package. GitPython still depends on it for shared
+   types, exceptions, and utilities.
+
 Contents:
 
 .. toctree::

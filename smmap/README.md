@@ -1,3 +1,6 @@
+> **`smmap` is deprecated and unmaintained.** The project no longer accepts
+> pull requests for this package. `gitdb` still depends on `smmap`.
+
 ## Motivation
 
 When reading from many possibly large files in a fashion similar to random access, it is usually the fastest and most efficient to use memory maps.
@@ -56,7 +59,7 @@ It is advised to have a look at the **Usage Guide** for a brief introduction on 
 
 ## Homepage and Links
 
-The project is maintained in the GitPython repository at https://github.com/gitpython-developers/GitPython/tree/main/smmap .
+The source is available in the [GitPython repository](https://github.com/gitpython-developers/GitPython/tree/main/smmap).
 
 The latest source can be cloned from github as well:
 
