@@ -6,7 +6,7 @@ from unittest import mock
 
 import pytest
 
-from git import FetchInfo, PushInfo, Repo, _backend
+from git import FetchInfo, GitCommandError, PushInfo, Repo, _backend
 from git.objects.submodule.util import sm_section
 from test.lib.fixtures import writable_fixture
 
@@ -150,3 +150,37 @@ def test_quoted_remote_and_submodule_names(remote_fixture):
         module = parent.submodules[0]
         assert module.name == quoted_name
         assert module.config_reader().get_value("url") == (tmp_path / "source").as_posix()
+
+
+@pytest.mark.parametrize("operation", ["fetch", "push"])
+@pytest.mark.parametrize("remote_fixture", [("remote-helper",)], indirect=True)
+def test_remote_errors_keep_remote_helper_output(remote_fixture, operation):
+    # Git reports why the helper failed in a line with no `error:` or `fatal:` prefix.
+    with Repo(remote_fixture / "clone") as clone:
+        remote = clone.remote("helper")
+        with pytest.raises(GitCommandError) as info:
+            remote.fetch() if operation == "fetch" else remote.push("HEAD:refs/heads/main")
+    stderr = info.value.stderr
+    assert "'remote-nope' is not a git command" in stderr
+    assert stderr.index("remote-nope") < stderr.index("fatal: remote helper 'nope' aborted session")
+
+
+@pytest.mark.parametrize("progress", [None, lambda *args: None])
+@pytest.mark.parametrize("remote_fixture", [("fetch-rejected",)], indirect=True)
+def test_rejected_fetch_error_names_only_the_rejected_ref(remote_fixture, progress):
+    with Repo(remote_fixture / "clone") as clone:
+        with pytest.raises(GitCommandError) as info:
+            clone.remote().fetch(progress=progress)
+    stderr = info.value.stderr
+    assert "! [rejected]" in stderr
+    assert "(non-fast-forward)" in stderr
+    assert "[up to date]" not in stderr
+    assert "objects:" not in stderr
+
+
+@pytest.mark.parametrize("remote_fixture", [("pull-untracked",)], indirect=True)
+def test_pull_error_keeps_the_paths_git_lists(remote_fixture):
+    with Repo(remote_fixture / "clone") as clone:
+        with pytest.raises(GitCommandError) as info:
+            clone.remote().pull()
+    assert "would be overwritten by merge:\n\tnew.txt\n" in info.value.stderr

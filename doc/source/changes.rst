@@ -125,6 +125,12 @@ API changes
   such as a commit hash or ``HEAD~1``. Their ``PushInfo.local_ref`` is ``None``,
   and the new ``PushInfo.local_hash`` holds the hash reported by Git or
   resolved from an explicit source before the push, when available.
+* When ``Remote.fetch()``, ``Remote.pull()`` or ``Remote.push()`` fails, the
+  ``stderr`` of the raised ``GitCommandError`` carries all of Git's non-progress
+  lines in order, not only those starting with ``error:`` or ``fatal:``. It now
+  includes, for example, ssh and remote helper messages, rejected refs and the
+  paths Git lists after an error. A failed fetch omits refs that were updated or
+  up to date. Code comparing ``stderr`` exactly may see more text.
 * ``GitCmdObjectDB`` no longer inherits ``LooseObjectDB``. Its object reads,
   writes, existence checks, and enumeration use Git, including packed objects.
   Precompressed input streams and custom object-output writers are unsupported.

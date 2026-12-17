@@ -62,4 +62,23 @@ case "$1" in
     quoted)
         git init --initial-branch=main parent
         ;;
+    remote-helper)
+        git clone source clone
+        git -C clone remote add helper nope::unreachable
+        ;;
+    fetch-rejected)
+        git -C source branch other
+        git clone source clone
+        git -C clone remote set-url origin ../source
+        git -C clone config remote.origin.fetch 'refs/heads/*:refs/remotes/origin/*'
+        git -C source commit --amend --allow-empty -m rewritten
+        ;;
+    pull-untracked)
+        git clone source clone
+        git -C clone remote set-url origin ../source
+        printf 'source\n' >source/new.txt
+        git -C source add new.txt
+        git -C source commit -m 'add new.txt'
+        printf 'local\n' >clone/new.txt
+        ;;
 esac
