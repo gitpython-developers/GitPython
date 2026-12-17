@@ -23,10 +23,13 @@ from gitdb.base import (
 )
 
 from gitdb.fun import delta_types
-from gitdb.exc import UnsupportedOperation
+from gitdb.exc import ParseError, UnsupportedOperation
 from gitdb.util import to_bin_sha
 
+import hashlib
 import pytest
+import struct
+import zlib
 
 import os
 import tempfile
@@ -35,6 +38,63 @@ import tempfile
 #{ Utilities
 def bin_sha_from_filename(filename):
     return to_bin_sha(os.path.splitext(os.path.basename(filename))[0][5:])
+
+
+def _pack_object_header(type_id, size):
+    first = (type_id << 4) | (size & 0x0f)
+    size >>= 4
+    out = bytearray()
+    while size:
+        out.append(first | 0x80)
+        first = size & 0x7f
+        size >>= 7
+    out.append(first)
+    return bytes(out)
+
+
+def _encode_ofs_delta_offset(offset):
+    out = bytearray([offset & 0x7f])
+    offset >>= 7
+    while offset:
+        offset -= 1
+        out.append(0x80 | (offset & 0x7f))
+        offset >>= 7
+    return bytes(reversed(out))
+
+
+def _write_pack_and_index(rw_dir, name, objects):
+    """Write a version 2 pack and index from (sha, packed_object_data) pairs."""
+    pack_data = bytearray(struct.pack('>4sLL', b'PACK', 2, len(objects)))
+    entries = list()
+    for sha, packed_object in objects:
+        offset = len(pack_data)
+        pack_data += packed_object
+        entries.append((sha, offset, len(packed_object)))
+    pack_checksum = hashlib.sha1(pack_data).digest()
+    pack_data += pack_checksum
+
+    entries.sort(key=lambda entry: entry[0])
+    fanout = b''.join(
+        struct.pack('>L', sum(1 for sha, _, _ in entries if sha[0] <= i))
+        for i in range(256)
+    )
+    index_data = bytearray(b'\xfftOc' + struct.pack('>L', 2) + fanout)
+    for sha, _, _ in entries:
+        index_data += sha
+    for _, offset, size in entries:
+        index_data += struct.pack('>L', zlib.crc32(pack_data[offset:offset + size]) & 0xffffffff)
+    for _, offset, _ in entries:
+        index_data += struct.pack('>L', offset)
+    index_data += pack_checksum
+    index_data += hashlib.sha1(index_data).digest()
+
+    pack_path = os.path.join(rw_dir, name + '.pack')
+    index_path = os.path.join(rw_dir, name + '.idx')
+    with open(pack_path, 'wb') as fp:
+        fp.write(pack_data)
+    with open(index_path, 'wb') as fp:
+        fp.write(index_data)
+    return pack_path, index_path
 #} END utilities
 
 
@@ -247,3 +307,62 @@ class TestPack(TestBase):
         # TODO: hex-edit a pack helping us to verify that we can handle 64 byte offsets
         # of course without really needing such a huge pack
         pytest.skip('not implemented')
+
+    @with_rw_directory
+    def test_pack_rejects_cyclic_and_invalid_delta_offsets(self, rw_dir):
+        sha = b'\x00' * 20
+        cases = (
+            ('ofs_self_reference', b'\x60\x00', sha),
+            ('ofs_underflow', b'\x60\x64', sha),
+            ('ref_self_reference', b'\x70' + sha, sha),
+        )
+        for name, object_data, entry_sha in cases:
+            pack_path, _ = _write_pack_and_index(
+                rw_dir, name, [(entry_sha, object_data + zlib.compress(b''))])
+
+            pack = PackFile(pack_path)
+            entity = PackEntity(pack_path)
+            try:
+                if not name.startswith('ref_'):
+                    self.assertRaises(ParseError, pack.collect_streams, 12)
+                self.assertRaises(ParseError, entity.collect_streams_at_offset, 12)
+                self.assertRaises(ParseError, entity.info, entry_sha)
+            finally:
+                pack.close()
+                entity.close()
+
+    @with_rw_directory
+    def test_pack_resolves_ref_delta_to_ofs_delta(self, rw_dir):
+        base = b'hello'
+        base_sha = hashlib.sha1(b'blob %d\0' % len(base) + base).digest()
+        base_packed = _pack_object_header(3, len(base)) + zlib.compress(base)
+
+        ofs_offset = 12 + len(base_packed)
+        ofs_delta = b'\x05\x0b\x0bhello world'
+        ofs_packed = (
+            _pack_object_header(6, len(ofs_delta)) +
+            _encode_ofs_delta_offset(ofs_offset - 12) +
+            zlib.compress(ofs_delta)
+        )
+        ofs_sha = hashlib.sha1(b'blob 11\0hello world').digest()
+
+        ref_delta = b'\x0b\x11\x90\x0b\x06 brave'
+        ref_packed = (
+            _pack_object_header(7, len(ref_delta)) +
+            ofs_sha +
+            zlib.compress(ref_delta)
+        )
+        result = b'hello world brave'
+        result_sha = hashlib.sha1(b'blob %d\0' % len(result) + result).digest()
+
+        pack_path, _ = _write_pack_and_index(rw_dir, 'ref_to_ofs', [
+            (base_sha, base_packed),
+            (ofs_sha, ofs_packed),
+            (result_sha, ref_packed),
+        ])
+        entity = PackEntity(pack_path)
+        try:
+            assert entity.stream(result_sha).read() == result
+            assert entity.is_valid_stream(result_sha, use_crc=False)
+        finally:
+            entity.close()

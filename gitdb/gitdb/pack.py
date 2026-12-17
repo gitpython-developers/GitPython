@@ -602,12 +602,26 @@ class PackFile(LazyMixin):
             If the object at offset is no delta, the size of the list is 1.
         :param offset: specifies the first byte of the object within this pack"""
         out = list()
+        seen_offsets = set()
         c = self._cursor
         while True:
+            if offset in seen_offsets:
+                raise ParseError("Cyclic OFS_DELTA chain at pack offset %i" % offset)
+            # END check for cycles
+            seen_offsets.add(offset)
             ostream = pack_object_at(c, offset, True)[1]
             out.append(ostream)
             if ostream.type_id == OFS_DELTA:
-                offset = ostream.pack_offset - ostream.delta_info
+                if ostream.delta_info <= 0:
+                    raise ParseError("Invalid OFS_DELTA offset %i at pack offset %i" % (
+                        ostream.delta_info, ostream.pack_offset))
+                # END reject self-referential or negative offsets
+                base_offset = ostream.pack_offset - ostream.delta_info
+                if base_offset < self.first_object_offset:
+                    raise ParseError("Invalid OFS_DELTA base offset %i at pack offset %i" % (
+                        base_offset, ostream.pack_offset))
+                # END validate base offset
+                offset = base_offset
             else:
                 # the only thing we can lookup are OFFSET deltas. Everything
                 # else is either an object, or a ref delta, in the latter
@@ -866,6 +880,7 @@ class PackEntity(LazyMixin):
 
         :param offset: offset into the pack file at which the object can be found"""
         streams = self._pack.collect_streams(offset)
+        seen_offsets = {stream.pack_offset for stream in streams}
 
         # try to resolve the last one if needed. It is assumed to be either
         # a REF delta, or a base object, as OFFSET deltas are resolved by the pack
@@ -880,15 +895,28 @@ class PackEntity(LazyMixin):
                         sindex = self._index.sha_to_index(stream.delta_info)
                     if sindex is None:
                         break
-                    stream = self._pack.stream(self._index.offset(sindex))
-                    streams.append(stream)
+                    base_offset = self._index.offset(sindex)
                 else:
                     # must be another OFS DELTA - this could happen if a REF
                     # delta we resolve previously points to an OFS delta. Who
                     # would do that ;) ? We can handle it though
-                    stream = self._pack.stream(stream.delta_info)
-                    streams.append(stream)
+                    if stream.delta_info <= 0:
+                        raise ParseError("Invalid OFS_DELTA offset %i at pack offset %i" % (
+                            stream.delta_info, stream.pack_offset))
+                    # END reject self-referential or negative offsets
+                    base_offset = stream.pack_offset - stream.delta_info
+                    if base_offset < self._pack.first_object_offset:
+                        raise ParseError("Invalid OFS_DELTA base offset %i at pack offset %i" % (
+                            base_offset, stream.pack_offset))
+                    # END validate base offset
                 # END handle ref delta
+
+                if base_offset in seen_offsets:
+                    raise ParseError("Cyclic delta chain at pack offset %i" % base_offset)
+                # END detect cycles across REF and OFS deltas
+                seen_offsets.add(base_offset)
+                stream = self._pack.stream(base_offset)
+                streams.append(stream)
             # END resolve ref streams
         # END resolve streams
 
