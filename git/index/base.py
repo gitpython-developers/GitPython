@@ -1477,15 +1477,15 @@ class IndexFile(LazyMixin, git_diff.Diffable):
                     return GitCommandError(("git-checkout-index", *args), 128, proc.stderr.read())
 
                 checked_out_files: List[PathLike] = []
+                # Collect these once, as a scan of all entries for each path is quadratic.
+                stage_zero = {entry.path for entry in entries if entry.stage == 0}
 
                 for path in paths:
                     co_path = to_native_path_linux(self._to_relative_path(path))
                     # If the item is not in the index, it could be a directory.
                     path_is_directory = False
 
-                    try:
-                        next(entry for entry in entries if entry.path == co_path and entry.stage == 0)
-                    except StopIteration:
+                    if co_path not in stage_zero:
                         folder = co_path
                         if not folder.endswith("/"):
                             folder += "/"
@@ -1497,7 +1497,7 @@ class IndexFile(LazyMixin, git_diff.Diffable):
                                 path_is_directory = True
                             # END if entry is in directory
                         # END for each entry
-                    # END path exception handlnig
+                    # END handle path which is not a file in the index
 
                     if not path_is_directory:
                         self._write_path_to_stdin(proc, co_path, path, make_exc, fprogress, read_from_stdout=False)
