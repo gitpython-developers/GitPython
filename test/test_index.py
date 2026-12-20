@@ -1459,6 +1459,28 @@ class TestIndexCheckout:
             # Neither "nested/first" nor "outside" was requested.
             assert (root / "outside").read_bytes() == b"local"
 
+    def test_checkout_does_not_scan_all_entries_for_each_path(self):
+        comparisons = []
+
+        class CountingPath(str):
+            __hash__ = str.__hash__
+
+            def __eq__(self, other):
+                comparisons.append(other)
+                return str.__eq__(self, other)
+
+        def read_entries(index, path):
+            for entry in original(index, path):
+                yield IndexEntry((entry.mode, entry.binsha, entry.flags, CountingPath(entry.path)))
+
+        original = IndexFile._read_entries
+        paths = ["outside", "nested/second", "outside"]
+        with fixture_repo("index.sh", "checkout", False, write=True) as repo:
+            with mock.patch.object(IndexFile, "_read_entries", autospec=True, side_effect=read_entries):
+                assert repo.index.checkout(paths, force=True) == paths
+        # One comparison confirms each lookup, independent of the number of entries.
+        assert comparisons == paths
+
     @pytest.mark.skipif(os.name == "nt", reason="'*' and ':' are not valid Windows filenames")
     def test_remove_matches_entry_paths_literally(self):
         with fixture_repo("index.sh", "remove-literal", write=True) as repo:
