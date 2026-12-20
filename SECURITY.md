@@ -48,11 +48,17 @@ and process settings they accept and control the output and errors they disclose
 
 Higher-level methods, such as `Head.checkout()` and `Repo.clone_from()`, provide
 specific operations and apply additional checks for their operands and settings.
-Where supported, callers can explicitly opt into unsafe behavior. Bypasses of
-these protections remain reportable.
+Where supported, callers can explicitly opt into unsafe behavior.
 
-Violations of these trust boundaries or bypasses of Git's intended protections
-remain reportable, including cases where Git itself is affected.
+Callers of both interfaces must follow Git's argument syntax for the selected
+subcommand. GitPython's checks do not fully reproduce Git's argument parser.
+If Git interprets arguments differently from GitPython because the caller
+supplied malformed options or arguments, the resulting behavior is outside
+the threat model, even if it bypasses a check.
+
+Otherwise, violations of these trust boundaries and bypasses of GitPython's
+checks or Git's intended protections remain reportable, including cases where
+Git itself is affected.
 
 ## Reporting a Vulnerability
 
