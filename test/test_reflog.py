@@ -15,9 +15,12 @@ from test.lib.fixtures import fixture_repo
 @pytest.fixture(params=[("sha1", "files"), ("sha256", "files"), ("sha1", "reftable"), ("sha256", "reftable")])
 def repo(request):
     name = request.node.originalname.removeprefix("test_")
-    scenario = (
-        name if name in {"reference_transactions_and_discovery", "tag_creation_requires_signing_opt_in"} else "initial"
-    )
+    scenarios = {
+        "reference_transactions_and_discovery",
+        "tag_creation_requires_signing_opt_in",
+        "reflog_ignores_log_show_signature",
+    }
+    scenario = name if name in scenarios else "initial"
     # Linked-worktree administrative files record the final absolute paths.
     execute = scenario == "reference_transactions_and_discovery"
     with fixture_repo("reflog.sh", scenario, *request.param, write=True, execute=execute) as repo:
@@ -65,6 +68,12 @@ def test_reflog_backend_and_input_safety(repo):
     assert SymbolicReference(repo, "refs/heads/no-log").log() == []
     with pytest.raises(GitCommandError):
         repo.head.log_append(repo._null_binsha, "missing object", b"\xff" * repo._oid_size)
+
+
+def test_reflog_ignores_log_show_signature(repo):
+    signed = repo.head.commit
+    assert [entry.newhexsha for entry in repo.head.log()] == [signed.parents[0].hexsha, signed.hexsha]
+    assert repo.head.log_entry(-1).message == "signed"
 
 
 def test_reference_transactions_and_discovery(repo):

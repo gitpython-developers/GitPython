@@ -56,6 +56,7 @@ class RefLog(List[RefLogEntry]):
             "--no-abbrev",
             "--no-decorate",
             "--no-notes",
+            "--no-show-signature",
             "--no-color",
             ref.path,
             "--",
