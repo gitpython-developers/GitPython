@@ -757,8 +757,8 @@ def _reflog(repo: Any, args: List[str], kwargs: Dict[str, Any]) -> bytes:
             raise GitCommandError(["git", "reflog", "exists"], 1)
         return b""
     if (
-        len(args) != 10
-        or args[:8]
+        len(args) != 11
+        or args[:9]
         != [
             "show",
             "--format=%H%x00%gn%x00%ge%x00%gD%x00%gs",
@@ -767,6 +767,7 @@ def _reflog(repo: Any, args: List[str], kwargs: Dict[str, Any]) -> bytes:
             "--no-abbrev",
             "--no-decorate",
             "--no-notes",
+            "--no-show-signature",
             "--no-color",
         ]
         or args[-1] != "--"
