@@ -26,6 +26,17 @@ unquoted-escapes)
     done < "$2"
     ;;
 empty) : ;;
+git-with-system-config)
+    cat > git <<'EOF'
+#!/usr/bin/env sh
+GIT_CONFIG_SYSTEM="${0%/*}/system-config"
+export GIT_CONFIG_SYSTEM
+exec "$GIT_PYTHON_TEST_REAL_GIT" "$@"
+EOF
+    chmod +x git
+    printf '[includeIf "hostname:*"]\npath = ./machine\n' > system-config
+    printf '[submodule "module"]\nbranch = machine\n' > machine
+    ;;
 lock-errors)
     case "$2" in
         missing) : ;;
@@ -57,6 +68,62 @@ home-includes)
     git init -q home/other/repo
     printf '[includeIf "gitdir:~/target/"]\npath = ./included\n' > config
     printf '[values]\nsource = included\n' > included
+    ;;
+hostname-includes)
+    cat > .gitconfig <<EOF
+[user]
+    name = Shared User
+    email = user@example.invalid
+[submodule "module"]
+    branch = shared
+EOF
+    cat > .gitconfig-matched <<'EOF'
+[user]
+    name = Machine User
+[submodule "module"]
+    branch = machine
+EOF
+    printf '[submodule "module"]\nbranch = other\n' > .gitconfig-unmatched
+    config=.gitconfig
+    keyword=hostname
+    header_comment=
+    path_comment=
+    case "$2" in
+        hostname|relative) ;;
+        escaped) keyword='host\name' ;;
+        carriage-return)
+            printf '[includeIf "hostname:[!\r]*"]\npath = ~/.gitconfig-matched\n' >> .gitconfig
+            exit 0
+            ;;
+        inherited) exit 0 ;;
+        mixed-case)
+            config=.gitconfig-hostname
+            printf '[Include]\npath = %s\n' "$config" >> .gitconfig
+            ;;
+        worktree|worktree/i)
+            config=.gitconfig-hostname
+            printf '[includeIf "%s:**"]\npath = %s\n' "$2" "$config" >> .gitconfig
+            ;;
+        hasconfig)
+            config=.gitconfig-hostname
+            cat >> .gitconfig <<'EOF'
+[includeIf "hasconfig:remote.*.url:https://example.invalid/**"]
+    path = .gitconfig-hostname
+[include]
+    path = .gitconfig-remote
+EOF
+            printf '[remote "origin"]\nurl = https://example.invalid/repo\n' > .gitconfig-remote
+            ;;
+        commented) header_comment='# '; path_comment='# ' ;;
+        inactive) path_comment='# ' ;;
+        *) exit 1 ;;
+    esac
+    cat >> "$config" <<EOF
+${header_comment}[includeIf "$keyword:$3*"]
+${path_comment}    path = ~/.gitconfig-matched
+${header_comment}[includeIf "$keyword:$3-invalid*"]
+${path_comment}    path = ~/.gitconfig-unmatched
+EOF
     ;;
 inline-headers)
     cat > config <<'EOF'

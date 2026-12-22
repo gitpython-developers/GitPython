@@ -4,15 +4,17 @@ import configparser
 from collections import UserList
 from io import BytesIO
 import os
+from pathlib import Path
+import shutil
 import time
 from unittest import mock
 
 import pytest
 
-from git import Git, GitCommandError, GitConfigParser, Repo
+from git import Git, GitCommandError, GitConfigParser, Repo, _backend
 from git.config import SectionConstraint
 from test.lib import fixture_path
-from test.lib.fixtures import read_only_fixture, writable_fixture
+from test.lib.fixtures import fixture_repo, read_only_fixture, writable_fixture
 
 
 @pytest.fixture
@@ -144,6 +146,110 @@ def test_conditional_includes_expand_home_in_git_dir_pattern(monkeypatch, direct
                 assert config.get_value("values", "source") == "included"
         with GitConfigParser(path / "config", repo=repo, merge_includes=False) as config:
             assert config.sections() == ['includeif "gitdir:~/target/"']
+
+
+def _git_hostname():
+    try:
+        return Git().var("GIT_HOSTNAME")
+    except GitCommandError as error:
+        if error.status != 129:
+            raise
+        pytest.skip("Git does not support GIT_HOSTNAME")
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "hostname",
+        "escaped",
+        "carriage-return",
+        "mixed-case",
+        "worktree",
+        "worktree/i",
+        "hasconfig",
+        "inherited",
+        "relative",
+        "commented",
+        "inactive",
+    ],
+)
+def test_conditional_includes_match_hostname(monkeypatch, source):
+    home = read_only_fixture("config.sh", "hostname-includes", source, _git_hostname())
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(home / ".config"))
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    monkeypatch.delenv("GIT_CONFIG_COUNT", raising=False)
+    monkeypatch.delenv("GIT_CONFIG_PARAMETERS", raising=False)
+    monkeypatch.delenv("GIT_CONFIG_GLOBAL", raising=False)
+    monkeypatch.delenv("GIT_COMMITTER_NAME", raising=False)
+    monkeypatch.delenv("GIT_COMMITTER_EMAIL", raising=False)
+    if source == "inherited":
+        included = (home / ".gitconfig-matched").as_posix().replace("'", "'\\''")
+        monkeypatch.setenv("GIT_CONFIG_PARAMETERS", f"'includeIf.hostname:*.path'='{included}'")
+
+    disabled = source in ("commented", "inactive")
+    branch = "shared" if disabled else "machine"
+    identity = "Shared User" if disabled else "Machine User"
+    file_values = ["shared"] if disabled or source == "inherited" else ["shared", "machine"]
+    with fixture_repo("submodule-cases.sh", "branch-dot", ".", subdir="parent", write=True) as repo:
+        if source == "relative":
+            gitconfig = Path(repo.working_dir) / "relative.gitconfig"
+            gitconfig.write_bytes((home / ".gitconfig").read_bytes())
+            monkeypatch.setenv("GIT_CONFIG_GLOBAL", gitconfig.name)
+        assert repo.git.config("--get", "submodule.module.branch") == branch
+        with repo.config_reader("global") as config:
+            assert config.get_values('submodule "module"', "branch") == file_values
+        with GitConfigParser(home / ".gitconfig", repo=repo, merge_includes=False) as config:
+            assert config.get_value('submodule "module"', "branch") == "shared"
+        head = repo.head.commit.binsha
+        entry = repo.head.log_append(head, "Record the selected identity", head)
+        assert (entry.actor.name, entry.actor.email) == (identity, "user@example.invalid")
+        submodule = repo.submodules[0]
+        if disabled and _backend.name == "gix":
+            with mock.patch.object(Git, "execute", side_effect=AssertionError("unexpected CLI lookup")):
+                assert submodule.branch_name == "shared"
+        else:
+            assert submodule.branch_name == branch
+
+
+@pytest.mark.skipif(os.name == "nt", reason="requires an executable shell launcher")
+@pytest.mark.usefixtures("isolated_git_config")
+@pytest.mark.parametrize("on_path", [False, True])
+@pytest.mark.parametrize("system_config", [None, os.devnull])
+def test_hostname_include_uses_selected_gits_system_config(monkeypatch, on_path, system_config):
+    _git_hostname()
+    launcher = read_only_fixture("config.sh", "git-with-system-config") / "git"
+    real_git = shutil.which(Git.GIT_PYTHON_GIT_EXECUTABLE)
+    assert real_git is not None
+    monkeypatch.setenv("GIT_PYTHON_TEST_REAL_GIT", real_git)
+    monkeypatch.delenv("GIT_CONFIG_NOSYSTEM")
+    if system_config is None:
+        monkeypatch.delenv("GIT_CONFIG_SYSTEM", raising=False)
+    else:
+        monkeypatch.setenv("GIT_CONFIG_SYSTEM", system_config)
+    with fixture_repo("submodule-cases.sh", "branch-dot", ".", subdir="parent") as repo:
+        if on_path:
+            monkeypatch.delenv("GIT_PYTHON_GIT_EXECUTABLE", raising=False)
+            monkeypatch.setenv("PATH", str(launcher.parent), prepend=os.pathsep)
+            monkeypatch.setattr(Git, "GIT_PYTHON_GIT_EXECUTABLE", Git.git_exec_name)
+        else:
+            monkeypatch.setattr(Git, "GIT_PYTHON_GIT_EXECUTABLE", os.fspath(launcher))
+        assert repo.git.config("--get", "submodule.module.branch") == "machine"
+        assert repo.submodules[0].branch_name == "machine"
+
+
+@pytest.mark.skipif(_backend.name != "gix", reason="requires the Gix backend")
+def test_matching_git_system_config_reuses_probe(monkeypatch, isolated_git_config_path):
+    real_git = shutil.which(Git.GIT_PYTHON_GIT_EXECUTABLE)
+    assert real_git is not None
+    monkeypatch.setattr(Git, "GIT_PYTHON_GIT_EXECUTABLE", os.path.abspath(real_git))
+    monkeypatch.delenv("GIT_CONFIG_NOSYSTEM")
+    monkeypatch.setenv("GIT_CONFIG_SYSTEM", os.fspath(isolated_git_config_path))
+    with fixture_repo("submodule-cases.sh", "branch-dot", ".", subdir="parent") as repo:
+        assert repo.git._call_process_safe("config", "--get", "core.bare") == "false"
+        with mock.patch.object(Git, "execute", side_effect=AssertionError("unexpected system config probe")):
+            assert repo.git._call_process_safe("config", "--get", "core.bare") == "false"
 
 
 @pytest.mark.parametrize("stream", [False, True])

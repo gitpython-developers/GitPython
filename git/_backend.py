@@ -17,7 +17,8 @@ from threading import Lock
 from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence, Tuple, cast
 
 from git.compat import defenc, safe_decode, safe_encode
-from git.exc import GitCommandError
+from git.config import GitConfigParser
+from git.exc import CommandError, GitCommandError
 
 _selection = os.environ.get("GIT_PYTHON_BACKEND")
 if _selection not in (None, "cli", "gix"):
@@ -32,6 +33,7 @@ if _selection != "cli":
 
 name = "gix" if gix is not None else "cli"
 _counts: Counter = Counter()
+_system_config_paths: Dict[Tuple[Any, ...], bytes] = {}
 _lock = Lock()
 _logger = logging.getLogger("git.backend")
 
@@ -120,11 +122,51 @@ def _repository(command: Any, env: Dict[str, Any], *, query_config: bool = False
     return _open_repository(command, env, query_config=query_config)
 
 
+def _has_config_includes(config: Any) -> bool:
+    # shortcut: extract serialized section names, switch to native enumeration when exposed.
+    headers = re.finditer(rb'(?im)^[^\S\n]*\[(include(?:if[^\S\n]+"(?:[^"\\\n]|\\.)*")?)\]', config.to_bstring())
+    for header in headers:
+        if header[1] == b"include":
+            continue  # Gix follows lowercase ordinary includes.
+        try:
+            key = GitConfigParser._section_name(header[1].decode()) + ".path"
+        except ValueError:
+            return True
+        if config.string(key) is not None or config.boolean(key) is not None:
+            return True
+    return False
+
+
+def _check_system_config(command: Any, repo: Any, env: Dict[str, Any]) -> None:
+    context = command._version_check_key()
+    if context is None:
+        raise _Unsupported("unverified Git system configuration (GIX-53)")
+    key = (*context, tuple(sorted(env.items())))
+    native_path = os.fsencode(repo.config_path("system"))
+    git_path = _system_config_paths.get(key)
+    if git_path is None:
+        try:
+            git_path = command._call_process("var", "GIT_CONFIG_SYSTEM", env=env, stdout_as_string=False, shell=False)
+        except CommandError as exc:
+            raise _Unsupported("unverified Git system configuration (GIX-53)") from exc
+        if len(_system_config_paths) >= 128:
+            _system_config_paths.clear()
+        _system_config_paths[key] = git_path
+    if os.path.normcase(git_path) != os.path.normcase(native_path):
+        raise _Unsupported("different Git system configuration (GIX-53)")
+
+
 def _open_repository(command: Any, env: Dict[str, Any], *, query_config: bool = False) -> Any:
     if command._git_options or command._persistent_git_options:
         raise _Unsupported("global command options")
     overrides = {**command.environment(), **env}
     effective = {**os.environ, **overrides}
+    if effective.get("GIT_CONFIG_PARAMETERS"):
+        raise _Unsupported("inherited Git command configuration (GIX-49)")
+    for key in ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "XDG_CONFIG_HOME", "HOME", "USERPROFILE"):
+        value = effective.get(key)
+        if value and not os.path.isabs(value):
+            raise _Unsupported("relative configuration source (GIX-51)")
     path = overrides.get("GIT_DIR")
     if not path:
         raise _Unsupported("repository not bound")
@@ -150,6 +192,10 @@ def _open_repository(command: Any, env: Dict[str, Any], *, query_config: bool = 
         raise _Unsupported("reftable (GIX-1)")
     if snapshot.string("extensions.compatObjectFormat") is not None:
         raise _Unsupported("compatibility object format (GIX-19)")
+    if _has_config_includes(snapshot.plumbing()):
+        raise _Unsupported("configuration includes (GIX-47, GIX-48, GIX-50, GIX-52)")
+    if effective.get("GIT_CONFIG_NOSYSTEM") != "1":
+        _check_system_config(command, repo, env)
     if effective.get("GIT_WORK_TREE"):
         workdir = effective["GIT_WORK_TREE"]
         if not os.path.isabs(workdir):

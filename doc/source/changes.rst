@@ -28,6 +28,12 @@ Git executable and safety
 * Git **2.52 or newer** is required for library-managed operations. Older versions
   raise ``UnsupportedOperation`` before repository mutation; there is no Python
   implementation fallback. ``GIT_PYTHON_GIT_EXECUTABLE`` still selects Git.
+* GitPython honors hostname-based configuration includes such as
+  ``[includeIf "hostname:work-*"]`` with Git **2.98 or newer**. Run
+  ``git var GIT_HOSTNAME`` to see the short or fully qualified name Git matches.
+  The Gix backend uses the Git CLI for managed operations when the configuration
+  defines a conditional include path or an ordinary include with an uppercase
+  letter in its section name.
 * Every managed command uses argument sequences without a shell. Existing unsafe
   option/protocol checks remain, and operands and stdin records receive additional
   validation. NUL-delimited ``cat-file`` requests prevent newline injection.

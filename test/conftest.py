@@ -1,12 +1,35 @@
 """Report native coverage when the optional backend is installed."""
 
 from collections import Counter
+from hashlib import sha256
 import json
 from pathlib import Path
+import sys
 
 import pytest
 
 from git import _backend
+from test.lib.fixtures import ROOT, read_only_fixture
+
+
+@pytest.fixture(scope="session")
+def isolated_git_config_path():
+    aliases = sha256((ROOT / "test/fixtures/.gitconfig").read_bytes()).hexdigest()
+    return read_only_fixture("local-environment.sh", ROOT, sys.platform, aliases) / "gitconfig"
+
+
+@pytest.fixture
+def isolated_git_config(monkeypatch, isolated_git_config_path):
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(isolated_git_config_path))
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    monkeypatch.delenv("GIT_CONFIG_COUNT", raising=False)
+    monkeypatch.delenv("GIT_CONFIG_PARAMETERS", raising=False)
+
+
+@pytest.fixture(autouse=True)
+def isolate_gix_config(request):
+    if _backend.name == "gix":
+        request.getfixturevalue("isolated_git_config")
 
 
 def pytest_addoption(parser):
