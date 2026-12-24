@@ -1333,6 +1333,8 @@ class Repo:
         if incremental:
             return self.blame_incremental(rev, file, allow_unsafe_options=allow_unsafe_options, **kwargs)
         rev_opts_list = list(rev_opts or [])
+        # Git would otherwise use `i18n.logOutputEncoding` for the headers parsed below.
+        kwargs.setdefault("encoding", "UTF-8")
         data: bytes = self.git._call_process_safe(
             "blame",
             Git._check_revision(rev) if rev is not None else None,
@@ -1368,9 +1370,13 @@ class Repo:
         # splits at a lone carriage return, which a line of file content can contain,
         # and would then parse the rest of that content line as blame headers.
         for line_bytes in BytesIO(data):
+            # Only content lines start with a tab. Other lines are headers, which are
+            # never binary content but may not be UTF-8, like an author in Latin-1.
+            # Replace undecodable bytes in them, as `Commit` does.
+            errors = "strict" if line_bytes.startswith(b"\t") else "replace"
             line_str = ""
             try:
-                line_str = line_bytes.rstrip().decode(defenc)
+                line_str = line_bytes.rstrip().decode(defenc, errors)
             except UnicodeDecodeError:
                 firstpart = ""
                 parts = []
