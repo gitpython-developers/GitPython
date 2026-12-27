@@ -6,7 +6,7 @@
 __all__ = ["BlobFilter", "BaseIndexEntry", "IndexEntry", "StageType"]
 
 from binascii import b2a_hex
-from pathlib import Path
+from pathlib import Path, PosixPath, WindowsPath
 
 from git.objects import Blob
 from git.objects.base import IndexObject
@@ -14,7 +14,7 @@ from git.objects.base import IndexObject
 
 # typing ----------------------------------------------------------------------
 
-from typing import NamedTuple, Sequence, TYPE_CHECKING, Tuple, Type, TypeVar, Union
+from typing import Dict, NamedTuple, Sequence, TYPE_CHECKING, Tuple, Type, TypeVar, Union
 
 from git.types import PathLike
 
@@ -22,6 +22,7 @@ if TYPE_CHECKING:
     from git.repo import Repo
 
 StageType = int
+_PathTrie = Dict[str, "_PathTrie"]
 _T_IndexEntry = TypeVar("_T_IndexEntry", bound="BaseIndexEntry")
 
 # ---------------------------------------------------------------------------------
@@ -44,10 +45,11 @@ class BlobFilter:
     :meth:`IndexFile.iter_blobs <git.index.base.IndexFile.iter_blobs>` allowing to
     filter only return blobs which match the given list of directories or files.
 
-    The given paths are given relative to the repository.
+    Paths are relative to the repository. For repeated lookups, pass a tuple of
+    strings or concrete pathlib paths to index their components once.
     """
 
-    __slots__ = ("paths",)
+    __slots__ = ("paths", "_indexed_paths", "_trie")
 
     def __init__(self, paths: Sequence[PathLike]) -> None:
         """
@@ -56,10 +58,32 @@ class BlobFilter:
             relative to the current repository.
         """
         self.paths = paths
+        self._indexed_paths = None
+        self._trie: _PathTrie = {}
+        # Lists and custom path-like objects can change between calls.
+        if type(paths) is tuple and all(type(p) in (str, PosixPath, WindowsPath) for p in paths):
+            self._indexed_paths = paths
+            for pathlike in paths:
+                path = pathlike if isinstance(pathlike, Path) else Path(pathlike)
+                node = self._trie
+                for part in path.parts:
+                    node = node.setdefault(part, {})
+                # Path.parts never contains an empty component.
+                node[""] = {}
 
     def __call__(self, stage_blob: Tuple[StageType, Blob]) -> bool:
         blob_pathlike: PathLike = stage_blob[1].path
         blob_path: Path = blob_pathlike if isinstance(blob_pathlike, Path) else Path(blob_pathlike)
+        if self.paths is self._indexed_paths:
+            node = self._trie
+            for part in blob_path.parts:
+                if "" in node:
+                    return True
+                if part not in node:
+                    return False
+                node = node[part]
+            return "" in node
+
         for pathlike in self.paths:
             path: Path = pathlike if isinstance(pathlike, Path) else Path(pathlike)
             # TODO: Change to use `PosixPath.is_relative_to` once Python 3.8 is no
