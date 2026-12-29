@@ -805,8 +805,8 @@ class RemoteProgress:
         self._line_was_progress = True
         self.update(
             op_code,
-            cur_count and float(cur_count),
-            max_count and float(max_count),
+            float(cur_count) if cur_count else None,
+            float(max_count) if max_count else None,
             message,
         )
         return None
@@ -846,7 +846,7 @@ class RemoteProgress:
     def update(
         self,
         op_code: int,
-        cur_count: Union[str, float],
+        cur_count: Union[str, float, None],
         max_count: Union[str, float, None] = None,
         message: str = "",
     ) -> None:
@@ -865,7 +865,8 @@ class RemoteProgress:
             ID will be active per call.
 
         :param cur_count:
-            Current absolute count of items.
+            Current absolute count of items. It may be ``None`` if it is
+            (yet) unknown.
 
         :param max_count:
             The maximum count of items we expect. It may be ``None`` in case there is no

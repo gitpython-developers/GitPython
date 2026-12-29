@@ -3,7 +3,7 @@
 
 """Tests for static characteristics of remote progress helpers."""
 
-from typing import AnyStr, List
+from typing import Any, AnyStr, List, Tuple, Union
 
 from git import RemoteProgress
 
@@ -31,3 +31,26 @@ def test_stderr_handler_does_not_infer_progress_from_custom_parser_return() -> N
     handler("Counting objects: 2, done.\r")
     handler("custom diagnostic\n")
     assert stderr_lines == ["custom diagnostic"]
+
+
+def test_absolute_progress_reports_unknown_max_count_as_none() -> None:
+    """`Counting objects: N, done.` has no maximum; update() documents None."""
+    calls: List[Tuple[int, Any, Any, str]] = []
+
+    class RecordingProgress(RemoteProgress):
+        def update(
+            self,
+            op_code: int,
+            cur_count: Union[str, float, None],
+            max_count: Union[str, float, None] = None,
+            message: str = "",
+        ) -> None:
+            calls.append((op_code, cur_count, max_count, message))
+
+    RecordingProgress()._parse_progress_line("Counting objects: 4, done.")
+
+    assert len(calls) == 1
+    op_code, cur_count, max_count, _message = calls[0]
+    assert op_code & RemoteProgress.COUNTING
+    assert cur_count == 4.0
+    assert max_count is None
