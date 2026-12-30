@@ -8,6 +8,7 @@ of index manipulations such as querying and merging."""
 
 __all__ = ["IndexFile", "CheckoutError", "StageType"]
 
+from bisect import bisect_left
 import contextlib
 import datetime
 import glob
@@ -1479,30 +1480,27 @@ class IndexFile(LazyMixin, git_diff.Diffable):
                 checked_out_files: List[PathLike] = []
                 # Collect these once, as a scan of all entries for each path is quadratic.
                 stage_zero = {entry.path for entry in entries if entry.stage == 0}
+                index_paths = None
 
                 for path in paths:
                     co_path = to_native_path_linux(self._to_relative_path(path))
-                    # If the item is not in the index, it could be a directory.
-                    path_is_directory = False
-
                     if co_path not in stage_zero:
-                        folder = co_path
-                        if not folder.endswith("/"):
-                            folder += "/"
-                        for entry in iter(entries):
-                            if os.fspath(entry.path).startswith(folder):
-                                p = entry.path
+                        # Git orders the index by path bytes. Only build the search keys if a
+                        # directory was requested. All paths under it fall between '/' and '0'.
+                        if index_paths is None:
+                            index_paths = [os.fspath(e.path).encode(defenc, "surrogateescape") for e in entries]
+                        folder = co_path.rstrip("/").encode(defenc, "surrogateescape")
+                        start = bisect_left(index_paths, folder + b"/")
+                        end = bisect_left(index_paths, folder + b"0", start)
+                        if start < end:
+                            for i in range(start, end):
+                                p = entries[i].path
                                 self._write_path_to_stdin(proc, p, p, make_exc, fprogress, read_from_stdout=False)
                                 checked_out_files.append(p)
-                                path_is_directory = True
-                            # END if entry is in directory
-                        # END for each entry
-                    # END handle path which is not a file in the index
+                            continue
 
-                    if not path_is_directory:
-                        self._write_path_to_stdin(proc, co_path, path, make_exc, fprogress, read_from_stdout=False)
-                        checked_out_files.append(co_path)
-                    # END path is a file
+                    self._write_path_to_stdin(proc, co_path, path, make_exc, fprogress, read_from_stdout=False)
+                    checked_out_files.append(co_path)
                 # END for each path
                 try:
                     self._flush_stdin_and_wait(proc, ignore_stdout=True)

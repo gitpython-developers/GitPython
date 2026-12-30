@@ -134,6 +134,15 @@ case "$scenario" in
         rm repo/nested/first
         if test "$1" = True; then rm repo/nested/second; fi
         ;;
+    checkout-directories)
+        for name in dir dir-extra dir0 other; do
+            mkdir -p "repo/$name/sub"
+            printf %s "$name" >"repo/$name/sub/file"
+        done
+        printf untouched >repo/outside
+        git -C repo add -A
+        printf local >repo/outside
+        ;;
     checkout-records)
         mkdir repo/nested
         printf nested >repo/nested/$'first\noutside'

@@ -1481,6 +1481,30 @@ class TestIndexCheckout:
         # One comparison confirms each lookup, independent of the number of entries.
         assert comparisons == paths
 
+    def test_checkout_does_not_rescan_the_index_for_each_directory(self):
+        reads = []
+
+        class CountingEntry(IndexEntry):
+            @property
+            def path(self):
+                if self[3] == "outside":
+                    reads.append(self[3])
+                return self[3]
+
+        original = IndexFile._read_entries
+
+        def read_entries(index, path):
+            return map(CountingEntry, original(index, path))
+
+        paths = ["other", "dir/", "dir-extra", "dir/sub", "dir0", "dir"]
+        expected = [f"{name}/sub/file" for name in ("other", "dir", "dir-extra", "dir", "dir0", "dir")]
+        with fixture_repo("index.sh", "checkout-directories", write=True) as repo:
+            with mock.patch.object(IndexFile, "_read_entries", autospec=True, side_effect=read_entries):
+                assert repo.index.checkout(paths, force=True) == expected
+            assert (Path(repo.working_tree_dir) / "outside").read_text() == "local"
+        # The unrelated file is needed for validation and indexing, never once per directory.
+        assert len(reads) < len(paths)
+
     @pytest.mark.skipif(os.name == "nt", reason="'*' and ':' are not valid Windows filenames")
     def test_remove_matches_entry_paths_literally(self):
         with fixture_repo("index.sh", "remove-literal", write=True) as repo:
