@@ -182,7 +182,8 @@ class Tree(IndexObject, git_diff.Diffable, util.Traversable):
 
     type: Literal["tree"] = "tree"
 
-    __slots__ = ("_cache",)
+    __slots__ = ("_cache", "_by_name")
+    _by_name: Union[Dict[str, TreeCacheTup], None]
 
     # Actual integer IDs for comparison.
     commit_id = 0o16  # Equals stat.S_IFDIR | stat.S_IFLNK - a directory link.
@@ -234,6 +235,12 @@ class Tree(IndexObject, git_diff.Diffable, util.Traversable):
                     raise ValueError("Invalid tree object ID returned by Git")
                 cache.append((binsha, int(mode, 8), name))
             self._cache = cache
+        elif attr == "_by_name":
+            # Retain the first match, just like the linear search.
+            by_name: Dict[str, TreeCacheTup] = {}
+            for entry in self._cache:
+                by_name.setdefault(entry[2], entry)
+            self._by_name = by_name
         else:
             super()._set_cache_(attr)
         # END handle attribute
@@ -281,13 +288,13 @@ class Tree(IndexObject, git_diff.Diffable, util.Traversable):
                 raise KeyError(msg % file)
             return item
         else:
-            for info in self._cache:
-                if info[2] == file:  # [2] == name
-                    return self._map_id_to_type[info[1] >> 12](
-                        self.repo, info[0], info[1], join_path(self.path, info[2])
-                    )
-            # END for each obj
-            raise KeyError(msg % file)
+            if self._by_name is None or type(file) is not str:
+                info = next((entry for entry in self._cache if entry[2] == file), None)
+            else:
+                info = self._by_name.get(file)
+            if info is None:
+                raise KeyError(msg % file)
+            return self._map_id_to_type[info[1] >> 12](self.repo, info[0], info[1], join_path(self.path, info[2]))
         # END handle long paths
 
     def __truediv__(self, file: PathLike) -> IndexObjUnion:
@@ -319,6 +326,9 @@ class Tree(IndexObject, git_diff.Diffable, util.Traversable):
         :note:
             See :class:`TreeModifier` for more information on how to alter the cache.
         """
+        # A retained editor can mutate the list at any time, even after set_done().
+        # Keep using the live entries once an editor has escaped.
+        self._by_name = None
         return TreeModifier(self._cache)
 
     def traverse(

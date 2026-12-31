@@ -21,6 +21,33 @@ from test.lib.fixtures import fixture_repo, read_only_fixture
 from .lib.helper import PathLikeMock
 
 
+def test_repeated_tree_lookups():
+    class CountingEntries(list):
+        scans = 0
+
+        def __iter__(self):
+            self.scans += 1
+            return super().__iter__()
+
+    with fixture_repo("tree-order.sh") as repo:
+        tree = repo.head.commit.tree
+        entries = CountingEntries(tree._cache)
+        tree._cache = entries
+        names = [entry[2] for entry in entries]
+        entries.scans = 0
+        for name in names * 3:
+            assert tree[name].name == name
+        assert entries.scans <= 1
+
+        editor = tree.cache
+        first = tree[names[0]]
+        del editor[names[0]]
+        with pytest.raises(KeyError):
+            tree[names[0]]
+        editor.add(first.binsha, first.mode, first.name).set_done()
+        assert tree[first.name] == first
+
+
 def test_tree_cache_edits_do_not_update_object_ids_or_parents():
     with fixture_repo("tree-cache.sh", write=True) as repo:
         root = repo.head.commit.tree
