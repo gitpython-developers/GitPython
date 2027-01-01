@@ -190,15 +190,18 @@ class RootModule(Submodule):
 
             psms: "IterableList[Submodule]" = self.list_items(repo, parent_commit=previous_commit)
             sms = self.list_items(repo)
-            spsms = set(psms)
-            ssms = set(sms)
+            # Index both snapshots once instead of scanning each IterableList for
+            # every common name. Reverse to keep the first match like IterableList.
+            previous_by_name = {sm.name: sm for sm in reversed(psms)}
+            current_by_name = {sm.name: sm for sm in reversed(sms)}
 
             # HANDLE REMOVALS
             ###################
-            rrsm = spsms - ssms
-            len_rrsm = len(rrsm)
+            removed_names = previous_by_name.keys() - current_by_name.keys()
+            len_rrsm = len(removed_names)
 
-            for i, rsm in enumerate(rrsm):
+            for i, name in enumerate(removed_names):
+                rsm = previous_by_name[name]
                 op = REMOVE
                 if i == 0:
                     op |= BEGIN
@@ -229,11 +232,11 @@ class RootModule(Submodule):
             # HANDLE PATH RENAMES
             #####################
             # URL changes + branch changes.
-            csms = spsms & ssms
-            len_csms = len(csms)
-            for i, csm in enumerate(csms):
-                psm: "Submodule" = psms[csm.name]
-                sm: "Submodule" = sms[csm.name]
+            common_names = previous_by_name.keys() & current_by_name.keys()
+            len_csms = len(common_names)
+            for i, name in enumerate(common_names):
+                psm = previous_by_name[name]
+                sm = current_by_name[name]
 
                 # PATH CHANGES
                 ##############

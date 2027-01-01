@@ -27,10 +27,52 @@ from git.objects.submodule.base import Submodule
 from git.objects.submodule.root import RootModule, RootUpdateProgress
 from git.objects.submodule.util import resolve_relative_url
 from git.repo.fun import find_submodule_git_dir, touch
-from git.util import cwd, join_path_native, to_native_path_linux
+from git.util import IterableList, cwd, join_path_native, to_native_path_linux
 
 from test.lib import TestBase, patch_git_config, with_rw_repo, PathLikeMock
 from test.lib.fixtures import fixture_repo, read_only_fixture, writable_fixture
+
+
+def test_root_update_matches_submodules_without_repeated_name_scans():
+    name_reads = 0
+    moves = {}
+    updates = []
+
+    class Module(Submodule):
+        @property
+        def name(self):
+            nonlocal name_reads
+            name_reads += 1
+            return super().name
+
+        def module_exists(self):
+            return self.path.startswith("old/")
+
+        def move(self, path, **kwargs):
+            moves[self.path] = path
+
+        def update(self, **kwargs):
+            updates.append(self.path)
+
+    with fixture_repo("commit.sh", "iter-parents") as repo:
+        names = [f"module-{i}" for i in range(32)]
+        previous = IterableList("name")
+        current = IterableList("name")
+        for name in names:
+            previous.append(Module(repo, repo._null_binsha, path=f"old/{name}", name=name))
+        for name in reversed(names):
+            current.append(Module(repo, repo._null_binsha, path=f"new/{name}", name=name))
+        # Match the first entry for a repeated name, but update every current entry.
+        previous.append(Module(repo, repo._null_binsha, path="old/duplicate", name=names[0]))
+        current.append(Module(repo, repo._null_binsha, path="new/duplicate", name=names[0]))
+
+        with mock.patch.object(RootModule, "list_items", side_effect=[previous, current]):
+            RootModule(repo).update(previous_commit="M", recursive=False)
+
+        assert moves == {f"old/{name}": f"new/{name}" for name in names}
+        assert updates == [f"new/{name}" for name in reversed(names)] + ["new/duplicate"]
+        # Allow a constant number of name reads for matching, progress and updates.
+        assert name_reads <= 8 * len(names)
 
 
 @pytest.mark.parametrize("no_checkout", [None, 0, 1, "", "false", "--bare", b"--bare", ["--bare"], ("--bare",)])
