@@ -1757,7 +1757,11 @@ class Submodule(IndexObject, TraversableIterableObj):
         self._module_abspath(self.repo, self.path, self.name)
         try:
             # Keep core.worktree from redirecting writes past the validated checkout.
-            repo = git.Repo(module_checkout_abspath, _env={"GIT_WORK_TREE": os.fspath(module_checkout_abspath)})
+            repo = git.Repo(
+                module_checkout_abspath,
+                _open_mode=git.Repo._OpenMode.WORKTREE,
+                _env={"GIT_WORK_TREE": os.fspath(module_checkout_abspath)},
+            )
             if repo != self.repo:
                 return repo
             # END handle repo uninitialized

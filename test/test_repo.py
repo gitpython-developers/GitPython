@@ -96,6 +96,24 @@ class TestRepo(TestBase):
                 expected = Git(path).rev_parse("--absolute-git-dir")
                 assert osp.samefile(repo.git_dir, expected)
 
+    def test_repo_open_modes(self):
+        root = read_only_fixture("repo.sh", "explicit-git-dir")
+        git_dir = root / "repo.git"
+        with Repo(git_dir, _open_mode=Repo._OpenMode.GIT_DIR) as repo:
+            assert osp.samefile(repo.git_dir, git_dir)
+        with Repo(root / "worktree", _open_mode=Repo._OpenMode.WORKTREE) as repo:
+            assert osp.samefile(repo.git_dir, root / "worktree" / ".git")
+        with Repo(git_dir / ".git") as repo:
+            assert repo.bare
+        with pytest.raises(InvalidGitRepositoryError):
+            Repo(git_dir / ".git", _open_mode=Repo._OpenMode.WORKTREE)
+
+    def test_worktree_mode_with_parent_search(self):
+        root = read_only_fixture("repo.sh", "nested")
+        child = root / "repo" / "subdir"
+        with Repo(child, search_parent_directories=True, _open_mode=Repo._OpenMode.WORKTREE) as repo:
+            assert osp.samefile(repo.git_dir, root / "repo" / ".git")
+
     def test_repo_discovery_honors_explicit_git_dir(self):
         root = read_only_fixture("repo.sh", "explicit-git-dir")
         git_dir = root / "repo.git"

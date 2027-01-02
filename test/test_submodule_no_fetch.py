@@ -9,7 +9,7 @@ from unittest import mock
 import pytest
 
 from git import Remote, Repo, RootModule, Submodule
-from git.exc import GitCommandError
+from git.exc import GitCommandError, InvalidGitRepositoryError
 from test.lib import patch_git_config
 from test.lib.fixtures import read_only_fixture, writable_fixture
 
@@ -85,6 +85,14 @@ def uninitialized_submodule(request, local_submodule):
     assert not submodule.module_exists()
     assert metadata.is_dir() == (request.param == "deinitialized")
     return submodule, metadata
+
+
+def test_module_rejects_bare_repository(local_submodule):
+    submodule, _, _ = local_submodule
+    with Repo(submodule.abspath) as repo:
+        assert repo.bare
+    with pytest.raises(InvalidGitRepositoryError):
+        submodule.module()
 
 
 @pytest.mark.parametrize("no_fetch", [None, False, True], ids=["default", "fetch", "no-fetch"])

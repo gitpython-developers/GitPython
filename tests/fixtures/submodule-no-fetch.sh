@@ -30,6 +30,10 @@ git -C parent submodule add -b master "$root/source" module
 git -C parent commit -qm 'Add submodule'
 module=parent/module
 case "$scenario" in
+    test_module_rejects_bare_repository)
+        git -C parent submodule deinit --force module
+        git init -q --bare "$module"
+        ;;
     test_update_no_fetch_checks_out_cached_commit)
         git -C "$module" remote add backup "$root/source"
         git -C "$module" reset --hard HEAD~1

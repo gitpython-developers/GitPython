@@ -15,6 +15,7 @@ import shlex
 import sys
 import tempfile
 import weakref
+from enum import Enum
 from io import BytesIO
 from typing import (
     TYPE_CHECKING,
@@ -159,6 +160,13 @@ class Repo:
     """Subclasses may easily bring in their own custom types by placing a constructor or
     type here."""
 
+    class _OpenMode(Enum):
+        """Select the discovery operand, not the repository's configured bare state."""
+
+        AUTO = "auto"
+        WORKTREE = "worktree"
+        GIT_DIR = "git_dir"
+
     def __init__(
         self,
         path: Optional[PathLike] = None,
@@ -167,6 +175,7 @@ class Repo:
         expand_vars: bool = False,
         *,
         _env: Optional[Mapping[str, Optional[str]]] = None,
+        _open_mode: Repo._OpenMode = _OpenMode.AUTO,
     ) -> None:
         R"""Create a new :class:`Repo` instance.
 
@@ -251,13 +260,25 @@ class Repo:
         probe = self.GitCommandWrapperType(os.getcwd())
         probe._environment.update(GIT_DIR=None, **environment)
         explicit_git_dir = not path and bool(git_dir_env)
+        if explicit_git_dir and _open_mode is self._OpenMode.AUTO:
+            _open_mode = self._OpenMode.GIT_DIR
         assert epath is not None
-        curpath = osp.abspath(os.fspath(epath))
+        next_path: Optional[str] = osp.abspath(os.fspath(epath))
         git_dir = None
         native = NotImplemented
-        while True:
+        while next_path is not None:
+            curpath = next_path
+            parent = osp.dirname(curpath)
+            next_path = parent if search_parent_directories and not explicit_git_dir and parent != curpath else None
             dotgit = osp.join(curpath, ".git")
-            candidate = curpath if explicit_git_dir or not osp.lexists(dotgit) else dotgit
+            if _open_mode is self._OpenMode.GIT_DIR:
+                candidate = curpath
+            elif osp.lexists(dotgit):
+                candidate = dotgit
+            elif _open_mode is self._OpenMode.WORKTREE:
+                continue
+            else:
+                candidate = curpath
             try:
                 # Git resolves relative gitfile targets using the last forward
                 # slash in this operand, including on Windows.
@@ -283,12 +304,8 @@ class Repo:
                 break
             except GitCommandError:
                 # A malformed .git entry must not cause fallback to a parent repo.
-                if candidate == dotgit or explicit_git_dir or not search_parent_directories:
+                if candidate == dotgit:
                     break
-            parent = osp.dirname(curpath)
-            if parent == curpath:
-                break
-            curpath = parent
         if git_dir is None:
             raise InvalidGitRepositoryError(epath)
 
