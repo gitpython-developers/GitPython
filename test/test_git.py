@@ -488,6 +488,52 @@ class TestGit(TestBase):
                     self.assertNotIn(credential, message)
                     self.assertNotIn(credential, log_output)
 
+    def test_full_trace_redacts_credentials_in_output(self):
+        url = "https://ci-user:dummy-token@example.invalid/x.git"
+        header = "AUTHORIZATION: basic dummy-header"
+        redacted_url = "https://*****:*****@example.invalid/x.git"
+        redacted_header = "AUTHORIZATION: *****"
+
+        def read_config(repo):
+            with repo.config_reader("repository") as reader:
+                return "%s\n%s" % (
+                    reader.get_value('remote "origin"', "url"),
+                    reader.get_value('http "https://example.invalid/"', "extraheader"),
+                )
+
+        directory = read_only_fixture("git-command.sh", "credentials")
+        # The Gix backend can read configuration without running Git.
+        with mock.patch.object(_backend, "gix", None), Repo(directory / "repo") as repo:
+            for name, read, secrets, redacted in (
+                ("urls", lambda: "\n".join(repo.remote("origin").urls), (url,), (redacted_url,)),
+                ("list", lambda: repo.git.config("--local", "--list"), (url, header), (redacted_url, redacted_header)),
+                ("get", lambda: repo.git.config("--get-regexp", "extraheader"), (header,), (redacted_header,)),
+                ("reader", lambda: read_config(repo), (url, header), (redacted_url, redacted_header)),
+            ):
+                with self.subTest(name), mock.patch.object(Git, "GIT_PYTHON_TRACE", "full"):
+                    with self.assertLogs("git.cmd", level="INFO") as logs:
+                        output = read()
+                    for secret in secrets:
+                        self.assertIn(secret, output)
+                    assert logs is not None
+                    log_output = "\n".join(logs.output)
+                    for expected in redacted:
+                        self.assertIn(expected, log_output)
+                    for credential in ("ci-user", "dummy-token", "dummy-header"):
+                        self.assertNotIn(credential, log_output)
+
+    def test_full_trace_redacts_credentials_in_stderr(self):
+        url = "https://ci-user:dummy-token@example.invalid/x.git"
+        script = "import os, sys; sys.stderr.write('fatal: cannot use ' + os.environ['REMOTE_URL'])"
+        with mock.patch.object(Git, "GIT_PYTHON_TRACE", "full"):
+            with self.assertLogs("git.cmd", level="INFO") as logs:
+                _, _, stderr = self.git.execute(
+                    [sys.executable, "-c", script], with_extended_output=True, env={"REMOTE_URL": url}
+                )
+        self.assertEqual(stderr, "fatal: cannot use " + url)
+        assert logs is not None
+        self.assertIn("stderr: 'fatal: cannot use https://*****:*****@example.invalid/x.git'", logs.output[0])
+
     def test_it_accepts_environment_variables(self):
         filename = fixture_path("ls_tree_empty")
         with writable_fixture("empty.sh", "sha1") as temporary, open(filename, "r") as fh:

@@ -56,6 +56,7 @@ from git.exc import (
     UnsupportedOperation,
 )
 from git.util import (
+    _redact_output_credentials,
     cygpath,
     expand_path,
     is_cygwin_git,
@@ -1897,24 +1898,26 @@ class Git:
             if proc.stderr is not None:
                 proc.stderr.close()
 
-        if self.GIT_PYTHON_TRACE == "full":
+        if self.GIT_PYTHON_TRACE == "full" and _logger.isEnabledFor(logging.INFO):
             cmdstr = " ".join(redacted_command)
 
-            def as_text(stdout_value: Union[bytes, str, None]) -> str:
-                return not output_stream and safe_decode(stdout_value) or "<OUTPUT_STREAM>"
+            def as_redacted_text(stdout_value: Union[bytes, str, None]) -> str:
+                if output_stream or not stdout_value:
+                    return "<OUTPUT_STREAM>"
+                return _redact_output_credentials(safe_decode(stdout_value))
 
-            # END as_text
+            # END as_redacted_text
 
             if stderr_value:
                 _logger.info(
                     "%s -> %d; stdout: '%s'; stderr: '%s'",
                     cmdstr,
                     status,
-                    as_text(stdout_value),
-                    safe_decode(stderr_value),
+                    as_redacted_text(stdout_value),
+                    _redact_output_credentials(safe_decode(stderr_value)),
                 )
             elif stdout_value:
-                _logger.info("%s -> %d; stdout: '%s'", cmdstr, status, as_text(stdout_value))
+                _logger.info("%s -> %d; stdout: '%s'", cmdstr, status, as_redacted_text(stdout_value))
             else:
                 _logger.info("%s -> %d", cmdstr, status)
         # END handle debug printing

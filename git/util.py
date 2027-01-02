@@ -669,6 +669,26 @@ def remove_password_if_present(cmdline: Sequence[str]) -> List[str]:
     return new_cmdline
 
 
+# Like urlsplit(), take everything up to the last '@' in the authority as userinfo.
+_url_userinfo_regex = re.compile(r"://([^\s\0/?#]*)@")
+
+# `git config` prints a bare value, or separates it from its key with '=', ' ' or, with `--null`, a newline.
+# A tab follows the prefix added by `--show-origin` and `--show-scope`.
+_authorization_header_regex = re.compile(
+    r"((?:\.extraheader[=\s][ \t]*|^|[\0\t])authorization[ \t]*:)[^\0\r\n]*", re.IGNORECASE | re.MULTILINE
+)
+
+
+def _redact_output_credentials(output: str) -> str:
+    """Redact credentials in URLs and HTTP Authorization extra headers in command output.
+
+    Use this for output which is logged. Unlike :func:`remove_password_if_present`, it
+    searches free text, where a URL ends at the next whitespace or NUL.
+    """
+    output = _url_userinfo_regex.sub(lambda m: "://*****:*****@" if ":" in m[1] else "://*****@", output)
+    return _authorization_header_regex.sub(r"\1 *****", output)
+
+
 # } END utilities
 
 # { Classes
