@@ -21,11 +21,6 @@ pull request description, explicitly state the problem the change fixes or link
 to an issue that documents it in the affected project's issue tracker. If you
 open a GitPython issue, describe what goes wrong in the downstream software.
 
-Proactive performance fixes are exempt from the downstream problem requirement
-only if they reduce the asymptotic time complexity. 
-State the time complexity before and after the change in the PR description
-and present benchmark numbers of before and after a possible fix.
-
 Security-related work is exempt from these requirements. Follow the
 [security policy](SECURITY.md#reporting-a-vulnerability) for reporting instructions.
 
