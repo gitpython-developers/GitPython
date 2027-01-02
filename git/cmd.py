@@ -1762,7 +1762,6 @@ class Git:
             cwd = None
 
         # Start the process.
-        inline_env = env
         environment: Dict[str, Optional[str]] = dict(os.environ)
         # Attempt to force all output to plain ASCII English, which is what some parsing
         # code may expect.
@@ -1775,10 +1774,10 @@ class Git:
         environment.update(
             {key: value for key, value in self._environment.items() if key not in automatic or value != automatic[key]}
         )
-        if inline_env is not None:
-            environment.update(inline_env)
-        # Internal or per-call None overrides remove inherited variables.
-        env = {key: value for key, value in environment.items() if value is not None}
+        if env is not None:
+            environment.update(env)
+        # Keep inherited values out of traceback argument displays and honor None overrides.
+        process_env = {key: value for key, value in environment.items() if value is not None}
 
         if sys.platform == "win32":
             if kill_after_timeout is not None:
@@ -1807,7 +1806,7 @@ class Git:
         try:
             proc = safer_popen(
                 command,
-                env=env,
+                env=process_env,
                 cwd=cwd,
                 bufsize=-1,
                 stdin=(istream or DEVNULL),

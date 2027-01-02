@@ -60,7 +60,7 @@ optional-dependencies."gix" = { file = "gix-requirements.txt" }
 include = ["git", "git.*"]
 
 [tool.pytest.ini_options]
-addopts = "--cov=git --cov-report=term -rfEX"
+addopts = "--cov=git --cov-report=term -rfEX --tb=short --no-showlocals"
 filterwarnings = "ignore::DeprecationWarning"
 python_files = "test_*.py"
 tmp_path_retention_policy = "failed"

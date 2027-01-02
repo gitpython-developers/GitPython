@@ -4,12 +4,13 @@ from io import BytesIO
 from pathlib import Path
 import tempfile
 from unittest.mock import PropertyMock, patch
+from uuid import uuid4
 
 import pytest
 from gitdb import IStream
 from gitdb.db import LooseObjectDB
 
-from git import NULL_TREE, Git, Repo
+from git import NULL_TREE, Git, Repo, cmd
 from git.diff import NULL_TREE_SHA
 from git.exc import GitCommandError, UnsafeOptionError, UnsupportedOperation
 from test.lib.fixtures import fixture_repo, writable_fixture
@@ -172,6 +173,20 @@ def test_raw_command_interface_keeps_its_passthrough_contract():
         "--setting=value",
         "--arbitrary",
     ]
+
+
+def test_git_failure_traceback_omits_inherited_environment():
+    marker = uuid4().hex
+    inherited = {"GITPYTHON_TEST_VALUE": marker}
+    with patch.dict("os.environ", inherited, clear=True), patch.object(cmd, "safer_popen") as popen:
+        process = popen.return_value
+        process.communicate.return_value = (b"", b"test command failed")
+        process.returncode = 1
+        with pytest.raises(GitCommandError, match="test command failed") as failure:
+            Git().execute(["git", "version"])
+
+    assert popen.call_args.kwargs["env"]["GITPYTHON_TEST_VALUE"] == marker
+    assert marker not in str(failure.getrepr(style="long", funcargs=True))
 
 
 def test_removed_object_backend_is_rejected_before_mutation(scratch):
