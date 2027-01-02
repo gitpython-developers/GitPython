@@ -114,6 +114,16 @@ class TestRepo(TestBase):
         with Repo(child, search_parent_directories=True, _open_mode=Repo._OpenMode.WORKTREE) as repo:
             assert osp.samefile(repo.git_dir, root / "repo" / ".git")
 
+    @pytest.mark.skipif(sys.platform == "win32", reason="Windows realpath may consult the process directory")
+    def test_repo_discovery_from_absolute_path_without_cwd(self):
+        path = read_only_fixture("repo.sh", "hello") / "repo"
+        expected = Git(path).rev_parse("HEAD")
+        with mock.patch("os.getcwd", side_effect=FileNotFoundError):
+            with Repo(path, search_parent_directories=True) as repo:
+                assert repo.ignored(path) == []
+                # Uncached CLI ref validation may probe the CWD but must tolerate its absence.
+                assert repo.head.commit.hexsha == expected
+
     def test_repo_discovery_honors_explicit_git_dir(self):
         root = read_only_fixture("repo.sh", "explicit-git-dir")
         git_dir = root / "repo.git"
