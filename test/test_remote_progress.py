@@ -1,11 +1,13 @@
 # This module is part of GitPython and is released under the
 # 3-Clause BSD License: https://opensource.org/license/bsd-3-clause/
 
-"""Tests for static characteristics of remote progress helpers."""
+"""Tests for remote progress helpers."""
 
-from typing import Any, AnyStr, List, Tuple, Union
+from typing import AnyStr, List
+from unittest.mock import ANY, Mock
 
 from git import RemoteProgress
+from git.util import CallableRemoteProgress
 
 
 def test_parse_progress_line_override_can_return_non_none() -> None:
@@ -34,23 +36,13 @@ def test_stderr_handler_does_not_infer_progress_from_custom_parser_return() -> N
 
 
 def test_absolute_progress_reports_unknown_max_count_as_none() -> None:
-    """`Counting objects: N, done.` has no maximum; update() documents None."""
-    calls: List[Tuple[int, Any, Any, str]] = []
+    update = Mock()
+    CallableRemoteProgress(update)._parse_progress_line("Counting objects: 4, done.")
+    update.assert_called_once_with(ANY, 4.0, None, ANY)
+    assert update.call_args.args[0] & RemoteProgress.COUNTING
 
-    class RecordingProgress(RemoteProgress):
-        def update(
-            self,
-            op_code: int,
-            cur_count: Union[str, float, None],
-            max_count: Union[str, float, None] = None,
-            message: str = "",
-        ) -> None:
-            calls.append((op_code, cur_count, max_count, message))
 
-    RecordingProgress()._parse_progress_line("Counting objects: 4, done.")
-
-    assert len(calls) == 1
-    op_code, cur_count, max_count, _message = calls[0]
-    assert op_code & RemoteProgress.COUNTING
-    assert cur_count == 4.0
-    assert max_count is None
+def test_relative_progress_preserves_zero_counts() -> None:
+    update = Mock()
+    CallableRemoteProgress(update)._parse_progress_line("Counting objects: 100% (0/0), done.")
+    update.assert_called_once_with(ANY, 0.0, 0.0, ANY)
