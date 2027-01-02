@@ -251,7 +251,7 @@ def test_root_update_applies_git_transport_policy_to_changed_url(monkeypatch):
 
 
 @pytest.mark.parametrize(
-    "scenario,name",
+    "scenario,value",
     [
         ("plain", "module"),
         ("dollar", "$GITPYTHON_TEST_SECRET"),
@@ -259,27 +259,33 @@ def test_root_update_applies_git_transport_policy_to_changed_url(monkeypatch):
         ("percent", "%GITPYTHON_TEST_SECRET%"),
     ],
 )
+@pytest.mark.parametrize("field", ["name", "path"])
 @patch_git_config("protocol.file.allow", "always")
-def test_submodule_update_preserves_literal_name(monkeypatch, caplog, scenario, name):
+def test_submodule_update_preserves_literal_location(monkeypatch, caplog, field, scenario, value):
     monkeypatch.setenv("GITPYTHON_TEST_SECRET", "sensitive-value")
     caplog.set_level("DEBUG", logger="git.cmd")
+    name, path = (value, "module") if field == "name" else ("module", value)
     # Cloned origins and submodule URLs refer to this private fixture's absolute paths.
-    with writable_fixture("submodule-special.sh", "literal-name", scenario, execute=True) as fixture:
+    with writable_fixture("submodule-special.sh", f"literal-{field}", scenario, execute=True) as fixture:
         with git.Repo(fixture.path().resolve() / "source") as source, git.Repo(
             fixture.path().resolve() / "clone"
         ) as clone:
-            assert clone.git.config("--file", ".gitmodules", f"submodule.{name}.path") == "module"
+            assert clone.git.config("--file", ".gitmodules", f"submodule.{name}.path") == path
             clone.submodule_update(init=True, recursive=True)
+            clone.submodule_update(recursive=True)
 
+            checkout = Path(clone.working_tree_dir, path)
             modules_dir = Path(clone.git_dir, "modules")
-            assert {path.name for path in modules_dir.iterdir()} == {name}
+            assert {entry.name for entry in modules_dir.iterdir()} == {name}
             # Exercise relative gitfile conversion on every platform.
             with mock.patch.object(Git, "is_cygwin", return_value=True):
-                resolved_git_dir = find_submodule_git_dir(Path(clone.working_tree_dir, "module", ".git"))
+                resolved_git_dir = find_submodule_git_dir(checkout / ".git")
             assert resolved_git_dir is not None
             assert (modules_dir / name).samefile(resolved_git_dir)
             with clone.submodules[0].module() as module:
                 assert (modules_dir / name).samefile(module.git_dir)
+                assert module.git.working_dir is not None
+                assert checkout.samefile(module.git.working_dir)
                 assert module.head.commit == source.head.commit
 
     assert "sensitive-value" not in caplog.text
