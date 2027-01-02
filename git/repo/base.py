@@ -312,6 +312,8 @@ class Repo:
                 # A malformed .git entry must not cause fallback to a parent repo.
                 if candidate == dotgit:
                     break
+        else:
+            raise InvalidGitRepositoryError(epath)
         if git_dir is None:
             raise InvalidGitRepositoryError(epath)
 
