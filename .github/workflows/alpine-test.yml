@@ -100,4 +100,4 @@ jobs:
     - name: Test with pytest
       run: |
         . .venv/bin/activate
-        pytest --color=yes -p no:sugar --instafail -vv
+        pytest -n 4 --dist=loadgroup --color=yes -p no:sugar --instafail -vv

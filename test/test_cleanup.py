@@ -207,7 +207,9 @@ def test_git_daemon_releases_port_and_can_restart(tmp_path):
     [
         with_rw_directory,
         with_rw_repo("HEAD"),
-        pytest.param(with_rw_and_rw_remote_repo("HEAD"), marks=pytest.mark.net),
+        pytest.param(
+            with_rw_and_rw_remote_repo("HEAD"), marks=[pytest.mark.net, pytest.mark.xdist_group("git-daemon")]
+        ),
     ],
 )
 def test_decorators_preserve_success_with_locked_cleanup(source_repo, tmp_path, monkeypatch, locked_file, decorator):

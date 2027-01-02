@@ -596,6 +596,7 @@ class TestRepo(TestBase):
         assert not osp.exists(output_marker)
 
     def test_archive_preserves_positional_allow_unsafe_options(self):
+        self.rorepo.git.version_info  # Resolve the version before mocking the command runner.
         with mock.patch.object(Git, "_call_process") as git:
             self.rorepo.archive(io.BytesIO(), "HEAD", None, True, exec="git-upload-archive")
         git.assert_called_once()
@@ -605,6 +606,7 @@ class TestRepo(TestBase):
             def __str__(self):
                 return "origin"
 
+        self.rorepo.git.version_info
         with mock.patch.object(Git, "_call_process") as git:
             self.rorepo.archive(io.BytesIO(), "HEAD", remote=StringifiableRemote())
         git.assert_called_once()
@@ -708,7 +710,7 @@ class TestRepo(TestBase):
             self.rorepo.blame("HEAD", "README.md", rev_opts=(f"--output={output_marker}",))
         assert not osp.exists(output_marker)
 
-    @mock.patch.object(Git, "_call_process")
+    @mock.patch.object(Git, "_call_process_safe")
     def test_blame_incremental(self, git):
         # Loop over two fixtures, create a test fixture for 2.11.1+ syntax.
         for git_fixture in ("blame_incremental", "blame_incremental_2.11.1_plus"):
@@ -859,7 +861,7 @@ class TestRepo(TestBase):
                             self.assertEqual(commit.authored_datetime.strftime("%z"), offsets["author-tz"])
                             self.assertEqual(commit.committed_datetime.strftime("%z"), offsets["committer-tz"])
 
-    @mock.patch.object(Git, "_call_process")
+    @mock.patch.object(Git, "_call_process_safe")
     def test_blame_complex_revision(self, git):
         git.return_value = fixture("blame_complex_revision")
         res = self.rorepo.blame("HEAD~10..HEAD", "README.md")

@@ -350,8 +350,10 @@ Replace `TOTAL`/`CALLS` with baselines for the same selected tests and platform.
 Setup is deliberately counted separately because fixture improvements and
 test additions can change it independently of native backend capability.
 These are pytest phases: `unittest.TestCase.setUp()`/`tearDown()` run inside
-the call phase, so that column can still include their fixture work. Counts
-cover the current Python process; they are not aggregated across xdist workers.
+the call phase, so that column can still include their fixture work. With
+pytest-xdist, the controller combines its counts with all workers' counts
+before writing the report and checking ceilings. Use the same worker count
+and distribution mode when comparing runs: workers can repeat fixture setup.
 For a stable CI assertion, the pinned repository benchmark uses per-measurement
 ceilings in `test/performance/cli-budget.json`: the warm Gix journey launches
 one CLI process, opening launches one, and nested discovery launches three.
