@@ -35,6 +35,7 @@ from git.util import (
     BlockingLockFile,
     IterableList,
     LockFile,
+    _redact_output_credentials,
     cygpath,
     decygpath,
     get_user_id,
@@ -916,6 +917,53 @@ class TestUtils(TestBase):
     @ddt.unpack
     def test_remove_password_from_config_values(self, cmdline, expected):
         assert remove_password_if_present(cmdline) == expected
+
+    @ddt.data(
+        (
+            "origin\thttps://user:pass@example.com/a (fetch)\norigin\tssh://git@example.com/b (push)",
+            "origin\thttps://*****:*****@example.com/a (fetch)\norigin\tssh://*****@example.com/b (push)",
+        ),
+        (
+            "'https://alice:one@host/a' 'http://bob:two@host/b'",
+            "'https://*****:*****@host/a' 'http://*****:*****@host/b'",
+        ),
+        ("https://user:p@ss@[2001:db8::1]:8080/repo", "https://*****:*****@[2001:db8::1]:8080/repo"),
+        (
+            "http.https://alice@host.proxy=http://bob:token@proxy",
+            "http.https://*****@host.proxy=http://*****:*****@proxy",
+        ),
+        (
+            "remote.origin.url\nhttps://user:pass@host/a\0http.proxy\nhttp://proxy:3128\0user.email\nme@host\0",
+            "remote.origin.url\nhttps://*****:*****@host/a\0http.proxy\nhttp://proxy:3128\0user.email\nme@host\0",
+        ),
+        (
+            "http.extraheader=Authorization: Bearer pass\ncore.bare=false",
+            "http.extraheader=Authorization: *****\ncore.bare=false",
+        ),
+        (
+            "http.https://host/.extraheader\nAUTHORIZATION: basic pass\0core.bare\nfalse\0",
+            "http.https://host/.extraheader\nAUTHORIZATION: *****\0core.bare\nfalse\0",
+        ),
+        ("http.extraheader Authorization: Bearer pass", "http.extraheader Authorization: *****"),
+        ("Authorization: Bearer pass", "Authorization: *****"),
+        ("file:.git/config\tAuthorization: Bearer pass", "file:.git/config\tAuthorization: *****"),
+        ("Authorization: Bearer one\0Authorization: Bearer two", "Authorization: *****\0Authorization: *****"),
+    )
+    @ddt.unpack
+    def test_redact_output_credentials(self, output, expected):
+        assert _redact_output_credentials(output) == expected
+
+    @ddt.data(
+        "",
+        "On branch main\nnothing to commit",
+        "https://example.com/repo@name?q=a@b#c@d",
+        "https://example.com:8080\0me@example.com",
+        "git@example.com:user/repo.git",
+        "http.extraheader=X-Trace: on",
+        "+    # Authorization: see the manual",
+    )
+    def test_redact_output_credentials_keeps_other_text(self, output):
+        assert _redact_output_credentials(output) == output
 
 
 def test_mode_str_to_int_accepts_bytes():

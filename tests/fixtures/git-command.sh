@@ -26,4 +26,9 @@ case "$1" in
         git init --initial-branch=master repo
         git -C repo remote add ssh-origin ssh://git@server/foo
         ;;
+    credentials)
+        git init --initial-branch=master repo
+        git -C repo remote add origin https://ci-user:dummy-token@example.invalid/x.git
+        git -C repo config http.https://example.invalid/.extraHeader 'AUTHORIZATION: basic dummy-header'
+        ;;
 esac

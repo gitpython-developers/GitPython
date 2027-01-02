@@ -56,6 +56,7 @@ from git.exc import (
     UnsupportedOperation,
 )
 from git.util import (
+    _redact_output_credentials,
     cygpath,
     expand_path,
     is_cygwin_git,
@@ -1910,7 +1911,9 @@ class Git:
             cmdstr = " ".join(redacted_command)
 
             def as_text(stdout_value: Union[bytes, str, None]) -> str:
-                return not output_stream and safe_decode(stdout_value) or "<OUTPUT_STREAM>"
+                if output_stream or not stdout_value:
+                    return "<OUTPUT_STREAM>"
+                return _redact_output_credentials(safe_decode(stdout_value))
 
             # END as_text
 
@@ -1920,7 +1923,7 @@ class Git:
                     cmdstr,
                     status,
                     as_text(stdout_value),
-                    safe_decode(stderr_value),
+                    _redact_output_credentials(safe_decode(stderr_value)),
                 )
             elif stdout_value:
                 _logger.info("%s -> %d; stdout: '%s'", cmdstr, status, as_text(stdout_value))
