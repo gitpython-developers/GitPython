@@ -134,6 +134,11 @@ case "$scenario" in
         rm repo/nested/first
         if test "$1" = True; then rm repo/nested/second; fi
         ;;
+    checkout-directory-bytes)
+        blob=$(printf content | git -C repo hash-object -w --stdin)
+        git -C repo update-index --add --cacheinfo 100644 "$blob" $'\x80/file'
+        git -C repo update-index --add --cacheinfo 100644 "$blob" $'\xc2\xa1/file'
+        ;;
     checkout-directories)
         for name in dir dir-extra dir0 other; do
             mkdir -p "repo/$name/sub"

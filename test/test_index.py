@@ -1481,6 +1481,13 @@ class TestIndexCheckout:
         # One comparison confirms each lookup, independent of the number of entries.
         assert comparisons == paths
 
+    @pytest.mark.skipif(defenc != "utf-8", reason="Requires UTF-8 surrogateescape ordering")
+    def test_checkout_directory_uses_git_byte_order(self):
+        # b"\x80" sorts before the UTF-8 bytes of "¡", but its surrogate sorts after "¡".
+        with fixture_repo("index.sh", "checkout-directory-bytes", write=True) as repo:
+            assert repo.index.checkout(["¡"]) == ["¡/file"]
+            assert (Path(repo.working_tree_dir) / "¡/file").read_bytes() == b"content"
+
     def test_checkout_does_not_rescan_the_index_for_each_directory(self):
         reads = []
 

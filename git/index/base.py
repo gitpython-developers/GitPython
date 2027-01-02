@@ -8,35 +8,55 @@ of index manipulations such as querying and merging."""
 
 __all__ = ["IndexFile", "CheckoutError", "StageType"]
 
-from bisect import bisect_left
 import contextlib
 import datetime
 import glob
-from io import BytesIO
 import os
 import os.path as osp
-from stat import S_ISLNK, S_ISREG
-import subprocess
 import shutil
+import subprocess
 import tempfile
+from bisect import bisect_left
+from io import BytesIO
+from stat import S_ISLNK, S_ISREG
 from types import MappingProxyType
+
+# typing -----------------------------------------------------------------------------
+from typing import (
+    TYPE_CHECKING,
+    Any,
+    BinaryIO,
+    Callable,
+    Dict,
+    Generator,
+    Iterable,
+    Iterator,
+    List,
+    Mapping,
+    NoReturn,
+    Sequence,
+    Tuple,
+    Union,
+    cast,
+)
 
 from gitdb.base import IStream
 
-from git import _backend
-from git.compat import defenc, safe_decode
-from git.cmd import Git
 import git.diff as git_diff
+from git import _backend
+from git.cmd import Git
+from git.compat import defenc, safe_decode
 from git.exc import CheckoutError, GitCommandError, GitError, InvalidGitRepositoryError, UnmergedEntriesError
 from git.objects import Blob, Commit, Submodule, Tree
+from git.types import Literal, PathLike
 from git.util import (
     Actor,
     LazyMixin,
     LockedFD,
-    join_path_native,
     _is_path_rooted,
     _to_relative_path,
     _validate_repo_path,
+    join_path_native,
     to_native_path_linux,
     unbare_repo,
 )
@@ -47,30 +67,8 @@ from .fun import (
     run_commit_hook,
     stat_mode_to_index_mode,
 )
-from .typ import BaseIndexEntry, IndexEntry, StageType, CE_STAGESHIFT, CE_VALID, CE_EXT_SKIP_WORKTREE
+from .typ import CE_EXT_SKIP_WORKTREE, CE_STAGESHIFT, CE_VALID, BaseIndexEntry, IndexEntry, StageType
 from .util import default_index, git_working_dir
-
-# typing -----------------------------------------------------------------------------
-
-from typing import (
-    Any,
-    BinaryIO,
-    Callable,
-    cast,
-    Dict,
-    Generator,
-    Iterable,
-    Iterator,
-    List,
-    Mapping,
-    NoReturn,
-    Sequence,
-    TYPE_CHECKING,
-    Tuple,
-    Union,
-)
-
-from git.types import Literal, PathLike
 
 if TYPE_CHECKING:
     from subprocess import Popen
@@ -1485,8 +1483,8 @@ class IndexFile(LazyMixin, git_diff.Diffable):
                 for path in paths:
                     co_path = to_native_path_linux(self._to_relative_path(path))
                     if co_path not in stage_zero:
-                        # Git orders the index by path bytes. Only build the search keys if a
-                        # directory was requested. All paths under it fall between '/' and '0'.
+                        # Git sorts index entries by path bytes. Since '0' immediately follows
+                        # '/' in ASCII, [folder + b"/", folder + b"0") contains exactly the descendants.
                         if index_paths is None:
                             index_paths = [os.fspath(e.path).encode(defenc, "surrogateescape") for e in entries]
                         folder = co_path.rstrip("/").encode(defenc, "surrogateescape")
