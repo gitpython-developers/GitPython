@@ -28,6 +28,14 @@ def test_shared_fixture_works_without_checkout_history(tmp_path):
         source / "tests/fixtures",
         ignore=shutil.ignore_patterns("generated-*", "__pycache__"),
     )
+    env = {
+        key: value
+        for key, value in os.environ.items()
+        if key in {"PATH", "SYSTEMROOT", "TEMP", "TMP", "TMPDIR", "GIT_PYTHON_BACKEND"}
+    }
+    if sys.platform == "win32":
+        # Match gix-testtools when xdist adds a directory to the loose object paths.
+        env.update(GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0="core.longpaths", GIT_CONFIG_VALUE_0="true")
     result = subprocess.run(
         [
             sys.executable,
@@ -38,11 +46,7 @@ def test_shared_fixture_works_without_checkout_history(tmp_path):
             "TestBase.tearDownClass()",
         ],
         cwd=source,
-        env={
-            key: value
-            for key, value in os.environ.items()
-            if key in {"PATH", "SYSTEMROOT", "TEMP", "TMP", "TMPDIR", "GIT_PYTHON_BACKEND"}
-        },
+        env=env,
         capture_output=True,
         text=True,
     )

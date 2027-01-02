@@ -298,6 +298,8 @@ def with_rw_and_rw_remote_repo(working_tree_ref):
     assert isinstance(working_tree_ref, str), "Decorator requires ref name for working tree checkout"
 
     def argument_passer(func):
+        # Only one daemon can listen on GIT_DAEMON_PORT at a time.
+        @pytest.mark.xdist_group("git-daemon")
         @wraps(func)
         def remote_repo_creator(self, *args, **kwargs):
             temporary = writable_fixture(

@@ -26,6 +26,8 @@ def pytest_configure(config):
             raise pytest.UsageError(option + " must be nonnegative")
     config._cli_process_start = cli_processes()
     config._cli_process_phases = Counter()
+    config._worker_cli_processes = 0
+    config._worker_operations = Counter()
 
 
 @pytest.hookimpl(hookwrapper=True)
@@ -49,10 +51,30 @@ def pytest_runtest_teardown(item):
     item.config._cli_process_phases["teardown"] += cli_processes() - before
 
 
+@pytest.hookimpl(optionalhook=True)
+def pytest_testnodedown(node, error):
+    if error is not None:
+        return
+    config = node.config
+    report = node.workeroutput["gitpython"]
+    config._worker_cli_processes += report["total"]
+    config._cli_process_phases.update(report["phases"])
+    config._worker_operations.update(report["operations"])
+
+
 def pytest_sessionfinish(session, exitstatus):
     config = session.config
+    config._cli_process_total = cli_processes() - config._cli_process_start + config._worker_cli_processes
+    if hasattr(config, "workeroutput"):
+        config.workeroutput["gitpython"] = {
+            "total": config._cli_process_total,
+            "phases": dict(config._cli_process_phases),
+            "operations": _backend.statistics(),
+        }
+        return
+
     actual = {
-        "--max-cli-processes": cli_processes() - config._cli_process_start,
+        "--max-cli-processes": config._cli_process_total,
         "--max-cli-test-processes": config._cli_process_phases["call"],
     }
     config._cli_process_failures = [
@@ -69,7 +91,7 @@ def pytest_report_header(config):
 
 
 def pytest_terminal_summary(terminalreporter, exitstatus, config):
-    total = cli_processes() - config._cli_process_start
+    total = config._cli_process_total
     phases = config._cli_process_phases
     terminalreporter.section("Git CLI process launches")
     terminalreporter.write_line(
@@ -78,9 +100,11 @@ def pytest_terminal_summary(terminalreporter, exitstatus, config):
     )
     for failure in config._cli_process_failures:
         terminalreporter.write_line(failure, red=True)
+    operations = Counter(_backend.statistics())
+    operations.update(config._worker_operations)
     records = [
         {"method": method, "outcome": outcome, "count": count}
-        for (method, outcome), count in sorted(_backend.statistics().items())
+        for (method, outcome), count in sorted(operations.items())
     ]
     if _backend.name == "gix":
         terminalreporter.section("GixPython operation coverage")

@@ -80,6 +80,10 @@ Tests require Python 3.11+, Git 2.52+, Bash, and the `test` extra, which install
 GixPython even when testing the CLI backend. Select `GIT_PYTHON_BACKEND=cli` or
 `GIT_PYTHON_BACKEND=gix` before running pytest.
 
+The full CI suites run `pytest -n 4 --dist=loadgroup`. Local runs remain serial
+by default. When running in parallel, use `--dist=loadgroup` so tests that share
+`GIT_DAEMON_PORT` run on the same worker.
+
 Put initial repository and filesystem states in `tests/fixtures/*.sh` and use
 `test.lib.fixtures` to run them through `gix.testtools`. Read-only tests share
 cached output; mutating tests use writable copies. Use `execute=True` only when

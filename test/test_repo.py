@@ -114,6 +114,16 @@ class TestRepo(TestBase):
         with Repo(child, search_parent_directories=True, _open_mode=Repo._OpenMode.WORKTREE) as repo:
             assert osp.samefile(repo.git_dir, root / "repo" / ".git")
 
+    @pytest.mark.skipif(sys.platform == "win32", reason="Windows realpath may consult the process directory")
+    def test_repo_discovery_from_absolute_path_without_cwd(self):
+        path = read_only_fixture("repo.sh", "hello") / "repo"
+        expected = Git(path).rev_parse("HEAD")
+        with mock.patch("os.getcwd", side_effect=FileNotFoundError):
+            with Repo(path, search_parent_directories=True) as repo:
+                assert repo.ignored(path) == []
+                # Uncached CLI ref validation may probe the CWD but must tolerate its absence.
+                assert repo.head.commit.hexsha == expected
+
     def test_repo_discovery_honors_explicit_git_dir(self):
         root = read_only_fixture("repo.sh", "explicit-git-dir")
         git_dir = root / "repo.git"
@@ -596,6 +606,7 @@ class TestRepo(TestBase):
         assert not osp.exists(output_marker)
 
     def test_archive_preserves_positional_allow_unsafe_options(self):
+        self.rorepo.git.version_info  # Resolve the version before mocking the command runner.
         with mock.patch.object(Git, "_call_process") as git:
             self.rorepo.archive(io.BytesIO(), "HEAD", None, True, exec="git-upload-archive")
         git.assert_called_once()
@@ -605,6 +616,7 @@ class TestRepo(TestBase):
             def __str__(self):
                 return "origin"
 
+        self.rorepo.git.version_info
         with mock.patch.object(Git, "_call_process") as git:
             self.rorepo.archive(io.BytesIO(), "HEAD", remote=StringifiableRemote())
         git.assert_called_once()
@@ -708,7 +720,7 @@ class TestRepo(TestBase):
             self.rorepo.blame("HEAD", "README.md", rev_opts=(f"--output={output_marker}",))
         assert not osp.exists(output_marker)
 
-    @mock.patch.object(Git, "_call_process")
+    @mock.patch.object(Git, "_call_process_safe")
     def test_blame_incremental(self, git):
         # Loop over two fixtures, create a test fixture for 2.11.1+ syntax.
         for git_fixture in ("blame_incremental", "blame_incremental_2.11.1_plus"):
@@ -859,7 +871,7 @@ class TestRepo(TestBase):
                             self.assertEqual(commit.authored_datetime.strftime("%z"), offsets["author-tz"])
                             self.assertEqual(commit.committed_datetime.strftime("%z"), offsets["committer-tz"])
 
-    @mock.patch.object(Git, "_call_process")
+    @mock.patch.object(Git, "_call_process_safe")
     def test_blame_complex_revision(self, git):
         git.return_value = fixture("blame_complex_revision")
         res = self.rorepo.blame("HEAD~10..HEAD", "README.md")

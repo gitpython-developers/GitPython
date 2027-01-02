@@ -10,4 +10,5 @@ pytest-cov
 pytest-instafail
 pytest-mock
 pytest-sugar
+pytest-xdist >= 3.0
 typing-extensions ; python_version < "3.11"

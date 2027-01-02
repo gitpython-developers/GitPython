@@ -257,15 +257,21 @@ class Repo:
                 raise InvalidGitRepositoryError(epath)
             if value is not None:
                 environment[name] = osp.abspath(value)
-        probe = self.GitCommandWrapperType(os.getcwd())
-        probe._environment.update(GIT_DIR=None, **environment)
         explicit_git_dir = not path and bool(git_dir_env)
         if explicit_git_dir and _open_mode is self._OpenMode.AUTO:
             _open_mode = self._OpenMode.GIT_DIR
         assert epath is not None
-        next_path: Optional[str] = osp.abspath(os.fspath(epath))
+        curpath = osp.abspath(os.fspath(epath))
+        try:
+            # Reuse the version probe across discovery calls from the same process directory.
+            probe_dir = os.getcwd()
+        except OSError:
+            probe_dir = curpath if osp.isdir(curpath) else osp.dirname(curpath)
+        probe = self.GitCommandWrapperType(probe_dir)
+        probe._environment.update(GIT_DIR=None, **environment)
         git_dir = None
         native = NotImplemented
+        next_path: Optional[str] = curpath
         while next_path is not None:
             curpath = next_path
             parent = osp.dirname(curpath)
@@ -306,6 +312,8 @@ class Repo:
                 # A malformed .git entry must not cause fallback to a parent repo.
                 if candidate == dotgit:
                     break
+        else:
+            raise InvalidGitRepositoryError(epath)
         if git_dir is None:
             raise InvalidGitRepositoryError(epath)
 
@@ -1707,7 +1715,8 @@ class Repo:
                 ]
 
         :param allow_unsafe_protocols:
-            Allow unsafe protocols to be used, like ``ext``.
+            Allow explicit remote helpers (``ext::``) and nonstandard URL schemes
+            (``custom://``). Enable only for trusted URLs and helpers.
 
         :param allow_unsafe_options:
             Allow unsafe options to be used, like ``--upload-pack``.
@@ -1770,7 +1779,8 @@ class Repo:
             See the :meth:`clone` method.
 
         :param allow_unsafe_protocols:
-            Allow unsafe protocols to be used, like ``ext``.
+            Allow explicit remote helpers (``ext::``) and nonstandard URL schemes
+            (``custom://``). Enable only for trusted URLs and helpers.
 
         :param allow_unsafe_options:
             Allow unsafe options to be used, like ``--upload-pack``.
@@ -1830,7 +1840,8 @@ class Repo:
             archive format commands. Otherwise only Git's built-in formats are used.
 
         :param allow_unsafe_protocols:
-            Allow unsafe protocols to be used in ``remote``, like ``ext``.
+            Allow explicit remote helpers (``ext::``) and nonstandard URL schemes
+            (``custom://``) in ``remote``. Enable only for trusted URLs and helpers.
 
         :raise git.exc.GitCommandError:
             If something went wrong.

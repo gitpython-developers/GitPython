@@ -228,7 +228,7 @@ jobs:
           git_executable="$(python -c 'import os, shutil; print(os.path.abspath(shutil.which("git")))')"
           export GIT_PYTHON_GIT_EXECUTABLE="$git_executable"
         fi
-        pytest --color=yes -p no:sugar --instafail -vv --durations=30 \
+        pytest -n 4 --dist=loadgroup --color=yes -p no:sugar --instafail -vv --durations=30 \
           --junitxml=test-results/pytest.xml --backend-report=test-results/backend.json
       continue-on-error: false
 

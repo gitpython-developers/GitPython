@@ -651,9 +651,14 @@ class Git:
     _version_info: Optional[Tuple[int, ...]]
     _version_info_token: object
 
-    # Match Git's leading transport selector, including an empty helper name.
-    # Git also selects the command-executing ext helper for an ext:// URL.
-    re_unsafe_protocol = re.compile(r"([A-Za-z0-9][A-Za-z0-9+.-]*|)::|ext://")
+    # Git handles these schemes directly, through curl, or by rejecting rsync.
+    _standard_url_schemes = r"file|ftps?|git|git\+ssh|https?|rsync|ssh|ssh\+git"
+    _scheme_name = r"[A-Za-z0-9][A-Za-z0-9+.-]*"
+    # Git matches schemes case-sensitively and accepts an empty helper name with `::`.
+    re_unsafe_protocol = re.compile(
+        rf"({_scheme_name}|)::"
+        rf"|(?!(?:{_standard_url_schemes})://){_scheme_name}://"
+    )
 
     unsafe_git_ls_remote_options = [
         # This option allows arbitrary command execution in git-ls-remote.
@@ -1015,12 +1020,11 @@ class Git:
 
     @classmethod
     def check_unsafe_protocols(cls, url: str) -> None:
-        """Check for unsafe protocols.
+        """Check for explicit remote helpers and nonstandard URL schemes.
 
-        Apart from the usual protocols (http, git, ssh), Git allows "remote helpers"
-        that have the form ``<transport>::<address>``. One of these helpers (``ext::``)
-        can be used to invoke any arbitrary command. Git also selects that helper
-        for ``ext://`` URLs and interprets the URL as a command path.
+        Git can select a remote helper from either ``<transport>::<address>`` or
+        ``<scheme>://<address>``. Standard Git and curl transport URLs pass this
+        check and remain subject to Git's protocol policy.
 
         See:
 
@@ -1460,8 +1464,9 @@ class Git:
             Allow unsafe options, like ``--upload-pack`` or ``--exec``.
 
         :param allow_unsafe_protocols:
-            Allow unsafe protocols to be used, like ``ext``. Positional arguments
-            and split short-option values are checked.
+            Allow explicit remote helpers (``ext::``) and nonstandard URL schemes
+            (``custom://``). Enable only for trusted URLs and helpers. By default,
+            positional arguments and split short-option values are checked.
         """
         if allow_unsafe_protocols:
             kwargs["allow_unsafe_protocols"] = True
