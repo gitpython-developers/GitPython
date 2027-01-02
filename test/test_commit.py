@@ -675,10 +675,7 @@ class TestCommit(TestCommitSerialization):
                     self.assertEqual([cmt.author.name, cmt.committer.name, cmt.message], expected)
                     self.assertEqual(cmt.co_authors, [])
                 if _backend.name == "gix":
-                    reason = (
-                        "commit encoding header order (GIX-30)" if blank == "space" else "native decoder diagnostics"
-                    )
-                    key = ("commit.decode", "CLI: " + reason)
+                    key = ("commit.decode", "CLI: commit encoding header order (GIX-30)")
                     self.assertEqual(_backend.statistics().get(key, 0), before.get(key, 0) + 1)
 
     def test_deserialization_reads_date_after_email(self):

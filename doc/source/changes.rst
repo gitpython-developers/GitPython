@@ -2,14 +2,17 @@
 Changelog
 =========
 
-Unreleased: Git CLI migration - back to the roots
-=================================================
+Unreleased (3.3.0)
+==================
 
 GitPython now delegates repository discovery, references, configuration, object
-storage, tree construction, index operations, and revision parsing to Git.The
-default backend supports SHA-1 and SHA-256 repositories with either files or
-reftable reference storage. Repository object IDs must no longer be assumed to
-contain 20 binary bytes or 40 hexadecimal characters.
+storage, tree construction, index operations, and revision parsing to Git.
+The CLI backend supports SHA-1 and SHA-256 repositories with either files or
+reftable reference storage. The optional ``gix`` extra provides an experimental
+Gitoxide backend through GixPython.
+
+Repository object IDs must no longer be assumed to contain 20 binary bytes or
+40 hexadecimal characters.
 Legacy class-level ``NULL_BIN_SHA`` and ``NULL_HEX_SHA`` constants retain their
 SHA-1 values; do not use their width to interpret repository object IDs.
 
@@ -273,9 +276,6 @@ Security fixes for
 
 * https://github.com/gitpython-developers/GitPython/security/advisories/GHSA-83vg-56qc-22m7
 
-If you can, also try and provide feedback on the upcoming v4 branch
-https://github.com/gitpython-developers/GitPython/pull/2274 - patches welcome.
-
 See the following for all changes.
 https://github.com/gitpython-developers/GitPython/releases/tag/3.2.1
 
@@ -298,9 +298,6 @@ Security fixes for
 * https://github.com/gitpython-developers/GitPython/security/advisories/GHSA-m64x-33q8-m5h7
 * https://github.com/gitpython-developers/GitPython/security/advisories/GHSA-fx3j-rwgx-fr94
 
-If you can, also try and provide feedback on the upcoming v4 branch
-https://github.com/gitpython-developers/GitPython/pull/2274 - patches welcome.
-
 See the following for all changes.
 https://github.com/gitpython-developers/GitPython/releases/tag/3.2.0
 
@@ -311,9 +308,6 @@ Security fixes for
 
 * https://github.com/gitpython-developers/GitPython/security/advisories/GHSA-59cr-6r3x-644w
 
-If you can, also try and provide feedback on the upcoming v4 branch
-https://github.com/gitpython-developers/GitPython/pull/2274 - patches welcome.
-
 See the following for all changes.
 https://github.com/gitpython-developers/GitPython/releases/tag/3.1.62
 
@@ -322,9 +316,6 @@ https://github.com/gitpython-developers/GitPython/releases/tag/3.1.62
 
 A fixup release to avoid accidental removal of public class regex on Actor.
 It's now deprecated instead.
-
-If you can, also try and provide feedback on the upcoming v4 branch
-https://github.com/gitpython-developers/GitPython/pull/2274 - patches welcome.
 
 See the following for all changes.
 https://github.com/gitpython-developers/GitPython/releases/tag/3.1.61
@@ -337,9 +328,6 @@ Security fixes for
 * https://github.com/gitpython-developers/GitPython/security/advisories/GHSA-g5vv-9gxw-82hx
 * https://github.com/gitpython-developers/GitPython/security/advisories/GHSA-whh4-5q6c-9v3x
 * https://github.com/gitpython-developers/GitPython/security/advisories/GHSA-239g-whfq-7xj9
-
-If you can, also try and provide feedback on the upcoming v4 branch
-https://github.com/gitpython-developers/GitPython/pull/2274 - patches welcome.
 
 See the following for all changes.
 https://github.com/gitpython-developers/GitPython/releases/tag/3.1.60
@@ -354,9 +342,6 @@ Security fixes for
 * https://github.com/gitpython-developers/GitPython/security/advisories/GHSA-8mcc-hrx5-hvxc
 * https://github.com/gitpython-developers/GitPython/security/advisories/GHSA-284h-m62q-gf8w
 * https://github.com/gitpython-developers/GitPython/security/advisories/GHSA-7833-fr7j-v32q
-
-If you can, also try and provide feedback on the upcoming v4 branch
-https://github.com/gitpython-developers/GitPython/pull/2274 - patches welcome.
 
 See the following for all changes.
 https://github.com/gitpython-developers/GitPython/releases/tag/3.1.59
@@ -373,9 +358,6 @@ Security fixes for
 * https://github.com/gitpython-developers/GitPython/security/advisories/GHSA-jm78-9fvv-mhgr
 * https://github.com/gitpython-developers/GitPython/security/advisories/GHSA-hmq2-w58f-27jc
 
-If you can, also try and provide feedback on the upcoming v4 branch
-https://github.com/gitpython-developers/GitPython/pull/2274 - patches welcome.
-
 See the following for all changes.
 https://github.com/gitpython-developers/GitPython/releases/tag/3.1.58
 
@@ -387,9 +369,6 @@ A security fix for
 * https://github.com/gitpython-developers/GitPython/security/advisories/GHSA-3f7w-8rr8-f37f
 * https://github.com/gitpython-developers/GitPython/security/advisories/GHSA-539m-9xh6-q6rr
 
-If you can, also try and provide feedback on the upcoming v4 branch
-https://github.com/gitpython-developers/GitPython/pull/2274 - patches welcome.
-
 See the following for all changes.
 https://github.com/gitpython-developers/GitPython/releases/tag/3.1.57
 
@@ -400,9 +379,6 @@ A security fix for
 
 * https://github.com/gitpython-developers/GitPython/security/advisories/GHSA-p538-c434-8v24
 
-If you can, also try and provide feedback on the upcoming v4 branch
-https://github.com/gitpython-developers/GitPython/pull/2274 - patches welcome.
-
 See the following for all changes.
 https://github.com/gitpython-developers/GitPython/releases/tag/3.1.56
 
@@ -412,9 +388,6 @@ https://github.com/gitpython-developers/GitPython/releases/tag/3.1.56
 A security fix for
 
 * https://github.com/gitpython-developers/GitPython/security/advisories/GHSA-94p4-4cq8-9g67
-
-If you can, also try and provide feedback on the upcoming v4 branch
-https://github.com/gitpython-developers/GitPython/pull/2274 - patches welcome.
 
 See the following for all changes.
 https://github.com/gitpython-developers/GitPython/releases/tag/3.1.55
@@ -428,9 +401,6 @@ A security fix for
 * https://github.com/gitpython-developers/GitPython/security/advisories/GHSA-6p8h-3wgx-97gf
 * https://github.com/gitpython-developers/GitPython/security/advisories/GHSA-fjr4-x663-mwxc
 
-If you can, also try and provide feedback on the upcoming v4 branch
-https://github.com/gitpython-developers/GitPython/pull/2274 - patches welcome.
-
 See the following for all changes.
 https://github.com/gitpython-developers/GitPython/releases/tag/3.1.54
 
@@ -439,9 +409,6 @@ https://github.com/gitpython-developers/GitPython/releases/tag/3.1.54
 
 A security fix for
 https://github.com/gitpython-developers/GitPython/security/advisories/GHSA-3rp5-jjmw-4wv2
-
-If you can, also try and provide feedback on the upcoming v4 branch
-https://github.com/gitpython-developers/GitPython/pull/2274 - patches welcome.
 
 See the following for all changes.
 https://github.com/gitpython-developers/GitPython/releases/tag/3.1.53

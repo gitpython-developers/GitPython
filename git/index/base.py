@@ -183,17 +183,34 @@ class IndexFile(LazyMixin, git_diff.Diffable):
             )
 
     @contextlib.contextmanager
-    def _materialized_index(self) -> Generator[str, None, None]:
+    def _materialized_index(self, *, create_empty: bool = True) -> Generator[str, None, None]:
         """Give Git a private file, leaving published and pending state untouched."""
         with tempfile.TemporaryDirectory(prefix="gitpython-index-") as directory:
             path = osp.join(directory, "index")
             if self._data is not None:
                 with open(path, "wb") as stream:
                     stream.write(self._data)
-            elif osp.isfile(self.path):
-                shutil.copyfile(self.path, path)
             else:
-                self.repo.git._call_process_safe("read_tree", "--empty", env={"GIT_INDEX_FILE": path})
+                try:
+                    mode = os.stat(self.path).st_mode
+                except FileNotFoundError:
+                    mode = 0
+                if S_ISREG(mode):
+                    # The path can change after stat. Opening a replacement FIFO must never block.
+                    with open(
+                        self.path, "rb", opener=lambda name, flags: os.open(name, flags | getattr(os, "O_NONBLOCK", 0))
+                    ) as source:
+                        index_stat = os.fstat(source.fileno())
+                        if not S_ISREG(index_stat.st_mode):
+                            raise OSError(f"Index is not a regular file: {self.path}")
+                        with open(path, "wb") as snapshot:
+                            shutil.copyfileobj(source, snapshot)
+                    # Git uses the index timestamp to detect racily clean entries.
+                    os.utime(path, ns=(index_stat.st_atime_ns, index_stat.st_mtime_ns))
+                elif create_empty:
+                    self.repo.git._call_process_safe("read_tree", "--empty", env={"GIT_INDEX_FILE": path})
+                elif mode:
+                    raise OSError(f"Index is not a regular file: {self.path}")
             yield path
 
     def _accept_index(self, path: str, write: bool) -> None:

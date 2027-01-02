@@ -530,6 +530,48 @@ class TestRepo(TestBase):
             assert repo.is_dirty(path=Path("doc")) is False
             assert repo.is_dirty(path=PathLikeMock("doc")) is False
 
+    def test_cli_is_dirty_detects_racy_same_size_edit(self):
+        with fixture_repo("repo.sh", "dirty", "racy", write=True) as repo:
+            tracked = Path(repo.working_dir, "git", "util.py")
+            index_path = Path(repo.index.path)
+            timestamp = 1_700_000_000_000_000_000
+            os.utime(tracked, ns=(timestamp, timestamp))
+            repo.git.add("git/util.py")
+            os.utime(index_path, ns=(timestamp, timestamp))
+            index_before = index_path.read_bytes()
+
+            tracked.write_bytes(b"modified")
+            os.utime(tracked, ns=(timestamp, timestamp))
+            with mock.patch("git._backend.gix", None):
+                assert repo.is_dirty(index=False)
+            assert index_path.read_bytes() == index_before
+            assert index_path.stat().st_mtime_ns == timestamp
+
+    def test_cli_is_dirty_preserves_an_explicit_default_index(self):
+        with fixture_repo("gix-backend.sh", "status_content_conversion", "sha1", "attributes", write=True) as repo:
+            index_path = Path(repo.index.path)
+            index_before = index_path.read_bytes()
+            override = os.path.relpath(index_path, repo.working_dir)
+            with mock.patch("git._backend.gix", None), repo.git.custom_environment(GIT_INDEX_FILE=override):
+                assert not repo.is_dirty(index=False)
+            assert index_path.read_bytes() == index_before
+
+    def test_cli_is_dirty_preserves_split_index(self):
+        with fixture_repo("repo.sh", "dirty", "split", write=True) as repo:
+            index_path = Path(repo.index.path)
+            index_before = index_path.read_bytes()
+            shared_before = set(index_path.parent.glob("sharedindex.*"))
+            assert shared_before
+
+            tracked = Path(repo.working_dir, "git", "util.py")
+            tracked.touch()
+            with mock.patch("git._backend.gix", None):
+                assert not repo.is_dirty(index=False)
+                tracked.write_bytes(b"changed")
+                assert repo.is_dirty(index=False)
+            assert index_path.read_bytes() == index_before
+            assert set(index_path.parent.glob("sharedindex.*")) == shared_before
+
     def test_head(self):
         self.assertEqual(self.rorepo.head.reference.object, self.rorepo.active_branch.object)
 

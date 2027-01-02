@@ -14,19 +14,38 @@ permissions:
   contents: read
 
 jobs:
-  test:
+  plan:
+    name: Select consumer checks
+    runs-on: ubuntu-slim
+    permissions: {}
+    outputs:
+      matrix: ${{ steps.matrix.outputs.value }}
+    steps:
+      - id: matrix
+        run: |
+          printf 'value=%s\n' '{"project":["langchain","mlflow","bandit","swebench","datahub"],"backend":["gix","cli"]}' >> "$GITHUB_OUTPUT"
+
+  consumer:
+    name: Consumer / ${{ matrix.project }} (${{ matrix.backend }})
+    needs: plan
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    continue-on-error: true
+    # Consumer code must not read or write GitHub Actions caches.
+    cache-mode: none
     strategy:
       fail-fast: false
-      matrix:
-        project: [langchain, mlflow, bandit, swebench, datahub]
-        backend: [gix, cli]
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        continue-on-error: true
         with:
           persist-credentials: false
       - name: Ensure Git 2.52 or newer
+        id: git
+        if: steps.checkout.outcome == 'success'
+        continue-on-error: true
         run: |
           if ! dpkg --compare-versions "$(git version | awk '{print $3}')" ge 2.52; then
             sudo add-apt-repository --yes ppa:git-core/ppa
@@ -34,25 +53,149 @@ jobs:
             sudo apt-get install --yes git
           fi
       - name: Prepare Rust for GixPython fixture tooling
+        id: rust
+        if: steps.git.outcome == 'success'
+        continue-on-error: true
         run: |
           rustup update stable
           rustup default stable
           echo "CARGO_TARGET_DIR=$RUNNER_TEMP/gix-target" >> "$GITHUB_ENV"
-      - name: Cache GixPython builds
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            ${{ runner.temp }}/gix-target
-          key: downstream-gix-${{ runner.os }}-${{ hashFiles('gix-requirements.txt') }}
       - name: Install uv
+        id: uv
+        if: steps.rust.outcome == 'success'
+        continue-on-error: true
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: '0.12.13'
           enable-cache: false
       - name: Test latest release against this checkout
+        id: test
+        if: steps.uv.outcome == 'success'
+        continue-on-error: true
         env:
           PROJECT: ${{ matrix.project }}
           BACKEND: ${{ matrix.backend }}
         run: uv run test/downstream/run.py "$PROJECT" --backend "$BACKEND"
+      # The jobs API exposes step conclusions, which hide tolerated failures.
+      - name: Consumer passed
+        if: steps.test.outcome == 'success'
+        run: exit 0
+      - name: Report failed consumer
+        if: ${{ !cancelled() && steps.test.outcome != 'success' }}
+        run: |
+          message='Consumer compatibility check did not pass. See the preceding steps.'
+          printf '::warning::%s\n' "$message"
+          printf '%s\n' "$message" >> "$GITHUB_STEP_SUMMARY"
+
+  report:
+    name: Summarize consumer compatibility
+    needs: [plan, consumer]
+    if: ${{ !cancelled() && needs.plan.result == 'success' }}
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    permissions:
+      actions: read # Read consumer jobs and their step conclusions.
+    outputs:
+      payload: ${{ steps.summary.outputs.payload }}
+    steps:
+      - name: Summarize consumer results
+        id: summary
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          MATRIX: ${{ needs.plan.outputs.matrix }}
+          CHECK_NAME: Consumer compatibility
+        run: |
+          repo="repos/$GITHUB_REPOSITORY"
+          run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          # Include earlier attempts so a partial rerun still reports the full matrix.
+          jobs=$(gh api --paginate --slurp "$repo/actions/runs/$GITHUB_RUN_ID/jobs?filter=all&per_page=100" |
+            jq --argjson matrix "$MATRIX" '
+              [.[].jobs[]] | sort_by(.id) | INDEX(.name) as $jobs |
+              [$matrix.project[] as $project | $matrix.backend[] as $backend |
+                "Consumer / \($project) (\($backend))" as $name | $jobs[$name] // {name: $name}]')
+          report=$(jq -c --arg name "$CHECK_NAME" --arg run "$GITHUB_RUN_ID" --arg url "$run_url" --arg pr "$PR_URL" '
+            [.[] | select(.conclusion != "success" or
+              (any(.steps[]?; .name == "Consumer passed" and .conclusion == "success") | not))] as $failed |
+            {
+              name: $name, external_id: $run, details_url: $url, status: "completed",
+              conclusion: (if $failed == [] then "success" else "neutral" end),
+              output: {
+                title: "\(length - ($failed | length)) of \(length) consumer checks passed",
+                summary: (if $failed == [] then "All selected compatibility checks passed."
+                  else $failed | map("- [\(.name)](\(.html_url // $url))") | join("\n") end)
+              }
+            } | if $pr == "" then . else .output.summary += "\n\n[Pull request](\($pr))" end' <<< "$jobs")
+          summary=$(jq -r '"### \(.name)\n\n\(.output.title)\n\n\(.output.summary)"' <<< "$report")
+          printf '%s\n' "$summary" >> "$GITHUB_STEP_SUMMARY"
+          printf 'payload=%s\n' "$report" >> "$GITHUB_OUTPUT"
+
+  publish:
+    name: Publish consumer compatibility
+    needs: report
+    if: >-
+      !cancelled() && needs.report.outputs.payload != '' && github.actor != 'dependabot[bot]' &&
+      (github.event_name != 'pull_request' ||
+       (github.event.pull_request.head.repo.full_name == github.repository &&
+        github.event.pull_request.user.login != 'dependabot[bot]'))
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    permissions:
+      checks: write # Publish the compatibility check on the tested commit.
+      pull-requests: write # Create or update the consumer review thread.
+    steps:
+      - name: Publish consumer compatibility
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REPORT: ${{ needs.report.outputs.payload }}
+        run: |
+          repo="repos/$GITHUB_REPOSITORY"
+          check_name=$(jq -r .name <<< "$REPORT")
+          check_id=$(gh api --method GET --paginate --slurp "$repo/commits/$GITHUB_SHA/check-runs" \
+            -f check_name="$check_name" -f filter=all -F per_page=100 |
+            jq -r --arg run "$GITHUB_RUN_ID" '[.[].check_runs[] |
+              select(.app.slug == "github-actions" and .external_id == $run)] | max_by(.id).id // empty')
+          if [[ -n "$check_id" ]]; then
+            gh api --silent --method PATCH "$repo/check-runs/$check_id" --input - <<< "$REPORT"
+          else
+            jq --arg sha "$GITHUB_SHA" '.head_sha = $sha' <<< "$REPORT" |
+              gh api --silent --method POST "$repo/check-runs" --input -
+          fi
+
+          if [[ -z "$PR_NUMBER" ]]; then
+            exit 0
+          fi
+          pr_api="$repo/pulls/$PR_NUMBER"
+          if [[ $(gh api "$pr_api" --jq 'select(.state == "open") | .head.sha') != "$HEAD_SHA" ]]; then
+            exit 0
+          fi
+
+          # Updating the original comment preserves the review thread's resolution.
+          marker='<!-- gitpython-consumer-compatibility -->'
+          comment=$(gh api --paginate --slurp "$pr_api/comments?per_page=100" |
+            jq -c --arg marker "$marker" '[.[][] | select(.user.login == "github-actions[bot]" and
+              .in_reply_to_id == null and (.body | startswith($marker)))] | first // {}')
+          published_run=$(jq -r '[
+            ((.body // "") | split("\n")[1] // "") |
+            capture("^<!-- gitpython-consumer-run: (?<number>[0-9]+) -->$").number | tonumber
+          ] | first // 0' <<< "$comment")
+          if (( published_run > GITHUB_RUN_NUMBER )); then
+            exit 0
+          fi
+          comment_id=$(jq -r '.id // empty' <<< "$comment")
+          summary=$(jq -r '"### \(.name)\n\n\(.output.title)\n\n\(.output.summary)"' <<< "$REPORT")
+          run_url=$(jq -r .details_url <<< "$REPORT")
+          body=$(printf '%s\n<!-- gitpython-consumer-run: %s -->\n\n%s\n\n[Actions run](%s)' \
+            "$marker" "$GITHUB_RUN_NUMBER" "$summary" "$run_url")
+          if [[ -n "$comment_id" ]]; then
+            gh api --silent --method PATCH "$repo/pulls/comments/$comment_id" -f body="$body"
+          elif [[ $(jq -r .conclusion <<< "$REPORT") == neutral ]]; then
+            gh api "$pr_api/files" | jq --arg body "$body" --arg sha "$HEAD_SHA" '
+              {path: (first.filename // error("pull request has no changed files")),
+                body: $body, commit_id: $sha, subject_type: "file"}' |
+              gh api --silent --method POST "$pr_api/comments" --input -
+          fi

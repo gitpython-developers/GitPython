@@ -68,6 +68,7 @@ case "$scenario" in
     unicode-symlink) gix_testtools_require_symlinks; ln -s ../café repo/link ;;
     colon) mkdir -p repo/nested/a:b; printf contents >repo/nested/a:b/file ;;
     fifo) mkfifo repo/fifo ;;
+    fifo-index) mkfifo repo/.git/index ;;
     hook-run) printf "#!/usr/bin/env sh\necho 'ran hook' >output.txt\n" >"$hooks/pre-commit" ;;
     hook-success) printf '#!/usr/bin/env sh\nexit 0\n' >"$hooks/pre-commit" ;;
     hook-fail|msg-fail)

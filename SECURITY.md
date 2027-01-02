@@ -37,28 +37,25 @@ For an untrusted repository directory, Git recommends obtaining a clean copy wit
 unprivileged user for additional isolation. See
 [Git's `git-upload-pack` security guidance](https://github.com/git/git/blob/master/Documentation/git-upload-pack.adoc#security).
 
-`git.cmd.Git`, also exposed as `repo.git`, rejects known unsafe options for each
-Git subcommand before dispatch. This covers subcommand methods and argument
-sequences passed to `Git.execute()` that invoke the configured Git executable
-or a program named `git`. Pass `allow_unsafe_options=True` to allow those options
-for one call. For example, this opt-in allows `checkout(pathspec_from_file=path)`
-to read the specified file as pathspec input. Applications exposing this
-interface to untrusted callers must restrict the commands, arguments, options,
-and process settings they accept and control the output and errors they disclose.
+### Caller-supplied commands and options
 
-Higher-level methods, such as `Head.checkout()` and `Repo.clone_from()`, provide
-specific operations and apply additional checks for their operands and settings.
-Where supported, callers can explicitly opt into unsafe behavior.
+GitPython is responsible for validating all named parameters of its higher-level
+methods according to their documented purpose, whether callers pass values
+positionally or by keyword. For example, an untrusted branch name or clone URL
+must not be interpreted as a Git option. Please report violations of this
+boundary or of the protections for untrusted repository content, even if Git
+itself is also affected.
 
-Callers of both interfaces must follow Git's argument syntax for the selected
-subcommand. GitPython's checks do not fully reproduce Git's argument parser.
-If Git interprets arguments differently from GitPython because the caller
-supplied malformed options or arguments, the resulting behavior is outside
-the threat model, even if it bypasses a check.
+Applications must choose which Git options and process settings to use,
+including any environment overrides. Letting untrusted users supply these
+settings is outside the threat model, including through extra keyword arguments
+on higher-level methods. The unsafe-option checks reject some known options
+but can be bypassed even when `allow_unsafe_options` is `False`. Where
+supported, `allow_unsafe_options=True` skips the checks entirely.
 
-Otherwise, violations of these trust boundaries and bypasses of GitPython's
-checks or Git's intended protections remain reportable, including cases where
-Git itself is affected.
+Direct calls to `git.cmd.Git`, including `repo.git` subcommands and
+`Git.execute()`, are outside GitPython's threat model. Callers must control the
+command and all arguments and follow Git's syntax for the selected subcommand.
 
 ## Reporting a Vulnerability
 
