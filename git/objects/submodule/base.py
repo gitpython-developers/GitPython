@@ -45,6 +45,7 @@ from git.exc import (
 )
 from git.objects.base import IndexObject
 from git.objects.util import TraversableIterableObj
+from git.types import TBD, Commit_ish, PathLike
 from git.util import (
     IterableList,
     RemoteProgress,
@@ -67,8 +68,6 @@ from .util import (
     sm_name,
     sm_section,
 )
-
-from git.types import TBD, Commit_ish, PathLike
 
 if TYPE_CHECKING:
     from git.index import IndexFile
@@ -850,7 +849,7 @@ class Submodule(IndexObject, TraversableIterableObj):
 
         # Relative submodule URLs must keep their prefix to resolve against the parent remote.
         if not is_relative_url(url):
-            url = Git.polish_url(url)
+            url = Git.polish_url(url, expand_user=False)
 
         # It's important to add the URL to the parent config, to let `git submodule` know.
         # Otherwise there is a '-' character in front of the submodule listing:

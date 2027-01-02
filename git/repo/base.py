@@ -7,7 +7,6 @@ from __future__ import annotations
 
 __all__ = ["Repo"]
 
-from io import BytesIO
 import logging
 import os
 import os.path as osp
@@ -16,11 +15,30 @@ import shlex
 import sys
 import tempfile
 import weakref
+from io import BytesIO
+from typing import (
+    TYPE_CHECKING,
+    Any,
+    BinaryIO,
+    Callable,
+    Dict,
+    Iterator,
+    List,
+    Mapping,
+    NamedTuple,
+    Optional,
+    Sequence,
+    TextIO,
+    Tuple,
+    Type,
+    Union,
+    cast,
+)
 
-import gitdb
 import gitdb.util
 from gitdb.exc import BadObject
 
+import gitdb
 from git import _backend
 from git.cmd import Git, handle_process_output
 from git.compat import defenc, safe_decode
@@ -33,10 +51,23 @@ from git.exc import (
     UnsafeOptionError,
 )
 from git.index import IndexFile
-from git.objects import Submodule, RootModule, Commit
+from git.objects import Commit, RootModule, Submodule
 from git.objects.util import utctz_to_altz
 from git.refs import HEAD, Head, Reference, SymbolicReference, TagReference
 from git.remote import Remote, _T_RemoteName, add_progress, to_progress_instance
+
+# typing ------------------------------------------------------
+from git.types import (
+    TBD,
+    CallableProgress,
+    Commit_ish,
+    ConfigLevels_Tup,
+    Lit_config_levels,
+    PathLike,
+    Tree_ish,
+    TypedDict,
+    assert_never,
+)
 from git.util import (
     Actor,
     cygpath,
@@ -52,38 +83,6 @@ from .fun import (
     to_commit,
     touch,
 )
-
-# typing ------------------------------------------------------
-
-from git.types import (
-    CallableProgress,
-    Commit_ish,
-    Lit_config_levels,
-    PathLike,
-    TBD,
-    Tree_ish,
-    assert_never,
-)
-from typing import (
-    Any,
-    BinaryIO,
-    Callable,
-    Dict,
-    Iterator,
-    List,
-    Mapping,
-    NamedTuple,
-    Optional,
-    Sequence,
-    TYPE_CHECKING,
-    TextIO,
-    Tuple,
-    Type,
-    Union,
-    cast,
-)
-
-from git.types import ConfigLevels_Tup, TypedDict
 
 if TYPE_CHECKING:
     from git.objects import Tree
@@ -1643,7 +1642,7 @@ class Repo:
         # escape the backslashes. Hence we undo the escaping just to be sure.
         if repo.remotes:
             with repo.remotes[0].config_writer as writer:
-                writer.set_value("url", Git.polish_url(repo.remotes[0].url))
+                writer.set_value("url", Git.polish_url(repo.remotes[0].url, expand_user=False))
         # END handle remote repo
         return repo
 

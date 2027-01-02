@@ -807,6 +807,11 @@ class TestRemote(TestBase):
         self.assertRaises(GitCommandError, remote.delete_url, test3)
 
     @with_rw_repo("HEAD", bare=False)
+    def test_create_preserves_home_relative_url(self, rw_repo):
+        remote = rw_repo.create_remote("home", "~/source.git")
+        assert remote.url == "~/source.git"
+
+    @with_rw_repo("HEAD", bare=False)
     def test_create_does_not_expand_environment_variables_in_url(self, rw_repo):
         url = "https://example.com/${GITPYTHON_TEST_SECRET}/repo.git"
         with mock.patch.dict(os.environ, {"GITPYTHON_TEST_SECRET": "sensitive-value"}):
