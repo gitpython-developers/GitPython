@@ -727,10 +727,24 @@ class Remote(LazyMixin, IterableObj):
             other kinds of references, for example, tag references, if these are stale
             as well. This is a fix for the issue described here:
             https://github.com/gitpython-developers/GitPython/issues/260
+
+        :raise git.exc.UnsafeProtocolError:
+            If the remote name looks like an unsafe transport. See :meth:`get_stale_refs`
+            for an explicit opt-in.
         """
+        return self.get_stale_refs()
+
+    def get_stale_refs(self, *, allow_unsafe_protocols: bool = False) -> IterableList[Reference]:
+        """Return :attr:`stale_refs`, optionally allowing unsafe protocols for a trusted remote."""
         out_refs: IterableList[Reference] = IterableList(RemoteReference._id_attribute_, "%s/" % self.name)
         for line in self.repo.git._call_process_safe(
-            "remote", "prune", "--dry-run", "--", self, _allow_network=True
+            "remote",
+            "prune",
+            "--dry-run",
+            "--",
+            self,
+            _allow_network=True,
+            allow_unsafe_protocols=allow_unsafe_protocols,
         ).split("\n")[2:]:
             # expecting
             # * [would prune] origin/new_branch

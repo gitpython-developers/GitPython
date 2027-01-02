@@ -12,4 +12,10 @@ case "$1" in
     test_move_checks_unsafe_options)
         git read-tree --empty
         ;;
+    stale-local)
+        git commit --allow-empty -m initial
+        git config remote.custom::local.url .
+        git config remote.custom::local.fetch '+refs/heads/*:refs/remotes/local/*'
+        git update-ref refs/remotes/local/stale HEAD
+        ;;
 esac

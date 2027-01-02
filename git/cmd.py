@@ -1039,8 +1039,33 @@ class Git:
 
         A short flag's split value can become the repository operand before ``--``.
         """
-        for arg in self._unpack_args(args) + self.transform_kwargs(**kwargs):
+        self._check_unsafe_protocols_in_argv(self._unpack_args(args) + self.transform_kwargs(**kwargs))
+
+    def _check_unsafe_protocols_in_argv(self, argv: Sequence[str]) -> None:
+        for arg in argv:
             self.check_unsafe_protocols(arg)
+
+    def _check_remote_query_protocols(self, args: Sequence[str]) -> None:
+        remaining = iter(args)
+        subcommand = next((arg for arg in remaining if not arg.startswith("-")), "")
+        if subcommand not in ("prune", "show", "set-head"):
+            return
+
+        operands = list(remaining)
+        query = subcommand != "set-head"
+        for arg in operands:
+            if arg in ("--", "--end-of-options"):
+                break
+            if subcommand == "show" and re.fullmatch(r"-n+", arg):
+                return
+            if subcommand == "set-head":
+                if re.fullmatch(r"-[ad]*a[ad]*", arg) or (arg.startswith("--a") and "--auto".startswith(arg)):
+                    query = True
+                elif arg.startswith("--no-a") and "--no-auto".startswith(arg):
+                    query = False
+        # Git can use an unconfigured remote name as a URL in these commands.
+        if query:
+            self._check_unsafe_protocols_in_argv(operands)
 
     @classmethod
     def _canonicalize_option_name(cls, option: str) -> str:
@@ -1304,6 +1329,7 @@ class Git:
         _allow_network: bool = False,
         _config: Sequence[str] = (),
         allow_unsafe_options: bool = False,
+        allow_unsafe_protocols: bool = False,
         **kwargs: Any,
     ) -> Any:
         """Run library-owned plumbing without introducing executable configuration.
@@ -1330,6 +1356,8 @@ class Git:
             ):
                 raise UnsafeOptionError(f"Unsupported internal Git configuration: {key!r}")
         args_list = self._command_args(args, kwargs)
+        if method == "remote" and not allow_unsafe_protocols:
+            self._check_remote_query_protocols(args_list)
         self._check_command_options(method, args_list, allow_unsafe_options=allow_unsafe_options)
         for arg in args_list:
             if "\0" in arg:
@@ -1354,6 +1382,8 @@ class Git:
             env.update(GIT_NO_LAZY_FETCH="1", GIT_TERMINAL_PROMPT="0")
         if allow_unsafe_options:
             kwargs["allow_unsafe_options"] = True
+        if method == "remote" and allow_unsafe_protocols:
+            kwargs["allow_unsafe_protocols"] = True
         return self._call_process(
             method,
             *args,
@@ -1433,8 +1463,8 @@ class Git:
             Allow unsafe protocols to be used, like ``ext``. Positional arguments
             and split short-option values are checked.
         """
-        if not allow_unsafe_protocols:
-            self._check_unsafe_protocols_in_args(args, kwargs)
+        if allow_unsafe_protocols:
+            kwargs["allow_unsafe_protocols"] = True
         if allow_unsafe_options:
             kwargs["allow_unsafe_options"] = True
         return self._call_process("ls_remote", *args, **kwargs)
@@ -2130,11 +2160,19 @@ class Git:
             default (especially ``as_process = False``, ``stdout_as_string = True``) and
             return :class:`str`.
         """
+        git_options, self._git_options = self._git_options, ()
+        method = dashify(method)
         # Handle optional arguments prior to calling transform_kwargs.
         # Otherwise these'll end up in args, which is bad.
         safe_git_options = kwargs.pop("_safe_git_options", ())
+        check_protocols = method in ("remote", "ls-remote") and not kwargs.pop("allow_unsafe_protocols", False)
         exec_kwargs = {k: v for k, v in kwargs.items() if k in execute_kwargs}
         args_list = self._command_args(args, kwargs)
+        if check_protocols:
+            if method == "remote":
+                self._check_remote_query_protocols(args_list)
+            else:
+                self._check_unsafe_protocols_in_argv(args_list)
         self._check_command_options(
             method, args_list, allow_unsafe_options=exec_kwargs.get("allow_unsafe_options", False)
         )
@@ -2144,9 +2182,7 @@ class Git:
         # Add persistent git options.
         call.extend(self._persistent_git_options)
 
-        # Add the git options, then reset to empty to avoid side effects.
-        call.extend(self._git_options)
-        self._git_options = ()
+        call.extend(git_options)
 
         # Only global options redirect discovery. A subcommand operand named
         # -C must not drop the repository locations supplied by Repo.
@@ -2155,7 +2191,7 @@ class Git:
 
         call.extend(safe_git_options)
 
-        call.append(dashify(method))
+        call.append(method)
         call.extend(args_list)
 
         return self.execute(call, **exec_kwargs)

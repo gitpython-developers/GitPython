@@ -192,6 +192,83 @@ def test_ls_remote_unsafe_opt_ins_are_independent():
         )
 
 
+@pytest.mark.parametrize("name", ["ext::unused", "ext://unused", "custom::unused"])
+def test_stale_refs_rejects_unsafe_remote_names(name):
+    with fixture_repo("command-guards.sh", "empty", write=False) as repo:
+        with mock.patch.object(_backend, "dispatch", return_value="") as dispatch:
+            with pytest.raises(UnsafeProtocolError):
+                _ = Remote(repo, name).stale_refs
+            dispatch.assert_not_called()
+
+
+def test_stale_refs_protocol_opt_in_for_configured_remote():
+    with fixture_repo("command-guards.sh", "stale-local", write=False) as repo:
+        remote = repo.remote("custom::local")
+        with pytest.raises(UnsafeProtocolError):
+            _ = remote.stale_refs
+        assert [ref.path for ref in remote.get_stale_refs(allow_unsafe_protocols=True)] == ["refs/remotes/local/stale"]
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ("prune", "--dry-run", "--"),
+        ("-v", "show", "--"),
+        ("show", "--end-of-options", "-n"),
+        ("set-head", "--auto", "--"),
+        ("set-head", "-a", "--"),
+        ("set-head", "--aut", "--"),
+    ],
+)
+def test_git_remote_checks_protocols_for_ref_queries(args):
+    git = Git()
+    with mock.patch.object(Git, "execute", return_value="") as run:
+        with pytest.raises(UnsafeProtocolError):
+            git.remote(*args, "ext::unused")
+        run.assert_not_called()
+
+        git.remote(*args, "origin")
+        git.remote(*args, "ext::unused", allow_unsafe_protocols=True)
+        assert [call.args[0] for call in run.call_args_list] == [
+            [Git.GIT_PYTHON_GIT_EXECUTABLE, "remote", *args, name] for name in ("origin", "ext::unused")
+        ]
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ("show", "-n", "--", "custom::unused"),
+        ("show", "-nn", "--", "custom::unused"),
+        ("set-head", "--delete", "--", "custom::unused"),
+        ("set-head", "--", "custom::unused", "main"),
+        ("set-head", "-a", "--no-aut", "--", "custom::unused", "main"),
+    ],
+)
+def test_git_remote_preserves_local_only_operations(args):
+    with mock.patch.object(Git, "execute", return_value="") as run:
+        Git().remote(*args)
+        run.assert_called_once_with([Git.GIT_PYTHON_GIT_EXECUTABLE, "remote", *args])
+
+
+@pytest.mark.parametrize(
+    "method, args, error",
+    [
+        ("remote", ("prune", "--", "ext::unused"), UnsafeProtocolError),
+        ("ls_remote", ("ext::unused",), UnsafeProtocolError),
+        ("diff", ("--output=unused",), UnsafeOptionError),
+    ],
+)
+def test_rejected_command_consumes_one_shot_options(method, args, error):
+    git = Git()(C="unused")
+    with mock.patch.object(Git, "execute", return_value="") as run:
+        with pytest.raises(error):
+            getattr(git, method)(*args)
+        run.assert_not_called()
+
+        git.version()
+        run.assert_called_once_with([Git.GIT_PYTHON_GIT_EXECUTABLE, "version"])
+
+
 @pytest.mark.parametrize("method", ["fetch", "pull", "push"])
 @pytest.mark.parametrize("allow_unsafe_options", [False, True])
 @pytest.mark.parametrize(
