@@ -803,12 +803,19 @@ class TestRepo(TestBase):
                         self.assertEqual(commit.author, repo.commit(rev).author)
                         self.assertEqual(lines, [b"\tcaf\xe9\n", "plain"])
 
-    def test_blame_accepts_output_encoding(self):
+    def test_blame_ignores_explicit_output_encoding(self):
         with fixture_repo("blame-header-encoding.sh") as repo:
             for options in ({"encoding": "ISO-8859-1"}, {"rev_opts": ["--encoding=ISO-8859-1"]}):
                 with self.subTest(options=options):
-                    ((commit, _lines),) = repo.blame("utf8", "file.txt", **options)
-                    self.assertEqual(commit.author.name, "Andr\ufffd")
+                    ((commit, lines),) = repo.blame("utf8", "file.txt", **options)
+                    self.assertEqual((commit.author.name, commit.committer.name), ("André", "René"))
+                    self.assertEqual(lines, [b"\tcaf\xe9\n", "plain"])
+
+    def test_blame_header_encoding_is_independent_of_filesystem_encoding(self):
+        with fixture_repo("blame-header-encoding.sh") as repo, mock.patch("git.repo.base.defenc", "latin-1"):
+            ((commit, lines),) = repo.blame("declared", "file.txt")
+            self.assertEqual((commit.author.name, commit.committer.name), ("André", "René"))
+            self.assertEqual(lines, ["café", "plain"])
 
     def test_blame_preserves_timezones(self):
         with fixture_repo("blame-content.sh") as repo:
@@ -843,8 +850,8 @@ class TestRepo(TestBase):
 
     @mock.patch.object(Git, "_call_process_safe")
     def test_blame_accepts_rev_opts(self, git):
-        expected_args = ["blame", "HEAD", "-M", "-C", "-C", "--no-textconv", "--", "README.md"]
-        boilerplate_kwargs = {"p": True, "stdout_as_string": False, "allow_unsafe_options": False, "encoding": "UTF-8"}
+        expected_args = ["blame", "HEAD", "-M", "-C", "-C", "--encoding=UTF-8", "--no-textconv", "--", "README.md"]
+        boilerplate_kwargs = {"p": True, "stdout_as_string": False, "allow_unsafe_options": False}
         git.return_value = b""
         self.rorepo.blame("HEAD", "README.md", rev_opts=["-M", "-C", "-C"])
         git.assert_called_once_with(*expected_args, **boilerplate_kwargs)
