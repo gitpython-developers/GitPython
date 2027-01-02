@@ -2,12 +2,13 @@
 # 3-Clause BSD License: https://opensource.org/license/bsd-3-clause/
 
 import gc
-from io import BytesIO
 import os
 import os.path as osp
-from pathlib import Path, PurePosixPath
 import shutil
 import sys
+from functools import partial
+from io import BytesIO
+from pathlib import Path, PurePosixPath
 from types import SimpleNamespace
 from unittest import mock, skipUnless
 
@@ -28,8 +29,7 @@ from git.objects.submodule.root import RootModule, RootUpdateProgress
 from git.objects.submodule.util import resolve_relative_url
 from git.repo.fun import find_submodule_git_dir, touch
 from git.util import cwd, join_path_native, to_native_path_linux
-
-from test.lib import TestBase, patch_git_config, with_rw_repo, PathLikeMock
+from test.lib import PathLikeMock, TestBase, patch_git_config, with_rw_repo
 from test.lib.fixtures import fixture_repo, read_only_fixture, writable_fixture
 
 
@@ -248,6 +248,52 @@ def test_root_update_applies_git_transport_policy_to_changed_url(monkeypatch):
             with submodule.module() as module:
                 assert Path(module.remotes.origin.url).samefile(source.working_tree_dir)
                 assert module.head.commit.hexsha == baseline_module.git.rev_parse("HEAD") == source.head.commit.hexsha
+
+
+def test_root_update_applies_git_transport_policy_to_changed_branch(monkeypatch):
+    monkeypatch.setenv("GIT_PROTOCOL_FROM_USER", "1")
+
+    def check_transport(remote, *, progress):
+        assert remote.repo.git.environment().get("GIT_PROTOCOL_FROM_USER") == "0"
+
+    # The submodule URL points to this private fixture's source.
+    with fixture_repo(
+        "submodule-cases.sh", "root-reuse-inherited-branch", "", write=True, execute=True, subdir="parent"
+    ) as parent:
+        with mock.patch.object(git.Remote, "fetch", autospec=True, side_effect=check_transport) as fetch:
+            RootModule(parent).update(previous_commit="before-branch-change")
+        fetch.assert_called()
+
+
+@pytest.mark.parametrize(
+    "url,cygwin,expected",
+    [
+        ("~/example.git", False, "~/example.git"),
+        ("~/example.git", True, "~/example.git"),
+        (r"~/repos\module.git", False, "~/repos/module.git"),
+        (r"C:\repos\module.git", True, "/proc/cygdrive/c/repos/module.git"),
+    ],
+)
+def test_root_update_no_fetch_sets_remote_url(url, cygwin, expected):
+    # The original submodule origin points to this private fixture's source.
+    with writable_fixture("submodule-transport.sh", "changed-url", execute=True) as fixture:
+        root = fixture.path()
+        with git.Repo(root / "parent") as parent, git.Repo(root / "baseline") as baseline:
+            for repo in (parent, baseline):
+                repo.git.config("--file", ".gitmodules", "submodule.module.url", url)
+            parent.index.add([".gitmodules"])
+            parent.index.commit("Record a submodule URL change")
+            baseline.git.submodule("sync")
+
+            polish_url = partial(Git.polish_url, is_cygwin=cygwin)
+            with mock.patch.object(Git, "polish_url", side_effect=polish_url), mock.patch.object(
+                git.Remote, "fetch", side_effect=AssertionError("Unexpected fetch")
+            ):
+                RootModule(parent).update(previous_commit=(root / "previous").read_text().strip(), no_fetch=True)
+
+            with parent.submodules[0].module() as module, baseline.submodules[0].module() as baseline_module:
+                assert baseline_module.remotes.origin.url == url
+                assert module.remotes.origin.url == expected
 
 
 @pytest.mark.parametrize(
@@ -2874,6 +2920,16 @@ class TestSubmodule(TestBase):
         sm_config = GitConfigParser(file_or_files=osp.join(parent.git_dir, "modules", sm_name, "config"))
         with self.assertRaises(cp.NoOptionError):
             sm_config.get_value("core", "eol")
+
+    def test_add_preserves_existing_home_relative_url(self):
+        rwdir = self._fixture("existing-repository")
+        path = "existing-subrepository"
+        with git.Repo(rwdir / "parent") as parent:
+            with git.Repo(rwdir / "parent" / path) as existing:
+                existing.remotes.origin.set_url("~/source.git")
+            Submodule.add(parent, "new", path)
+            assert parent.git.config("--file", ".gitmodules", "submodule.new.url") == "~/source.git"
+            assert parent.git.config("submodule.new.url") == "~/source.git"
 
     def test_add_does_not_expand_environment_variables_in_url(self):
         rwdir = self._fixture("literal-url")

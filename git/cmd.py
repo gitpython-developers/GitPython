@@ -992,33 +992,25 @@ class Git:
     def is_cygwin(cls) -> bool:
         return is_cygwin_git(cls.GIT_PYTHON_GIT_EXECUTABLE)
 
-    @overload
     @classmethod
-    def polish_url(cls, url: str, is_cygwin: Literal[False] = ...) -> str: ...
-
-    @overload
-    @classmethod
-    def polish_url(cls, url: str, is_cygwin: Union[None, bool] = None) -> str: ...
-
-    @classmethod
-    def polish_url(cls, url: str, is_cygwin: Union[None, bool] = None) -> PathLike:
+    def polish_url(cls, url: str, is_cygwin: Union[None, bool] = None, *, expand_user: bool = True) -> str:
         """Remove any backslashes from URLs to be written in config files.
 
         Windows might create config files containing paths with backslashes, but git
         stops liking them as it will escape the backslashes. Hence we undo the escaping
         just to be sure.
 
+        :param expand_user:
+            Set to ``False`` to preserve a leading ``~`` or ``~user`` in stored URLs.
         """
         if is_cygwin is None:
             is_cygwin = cls.is_cygwin()
 
         if is_cygwin:
-            url = cygpath(url)
-        else:
-            if url.startswith("~"):
-                url = os.path.expanduser(url)
-            url = url.replace("\\\\", "\\").replace("\\", "/")
-        return url
+            return cygpath(url, expand_user=expand_user)
+        if expand_user and url.startswith("~"):
+            url = os.path.expanduser(url)
+        return url.replace("\\\\", "\\").replace("\\", "/")
 
     @classmethod
     def check_unsafe_protocols(cls, url: str) -> None:

@@ -25,6 +25,19 @@ def tmp_path(request):
         yield temporary.path()
 
 
+@pytest.mark.parametrize("cygwin", [False, True])
+def test_polish_url_home_expansion(monkeypatch, cygwin):
+    monkeypatch.setenv("HOME", "/home/example")
+    monkeypatch.setenv("USERPROFILE", "/home/example")
+    assert Git.polish_url("~/repo", is_cygwin=cygwin) == "/home/example/repo"
+    assert Git.polish_url(r"~/repos\module", is_cygwin=cygwin, expand_user=False) == "~/repos/module"
+    assert Git.polish_url("$HOME/repo", is_cygwin=cygwin, expand_user=False) == "$HOME/repo"
+
+
+def test_polish_url_cygwin_preserves_home_in_file_url():
+    assert Git.polish_url("file:~/repo", is_cygwin=True, expand_user=False) == "~/repo"
+
+
 @pytest.mark.parametrize("clone_method", ["clone", "clone_from"])
 @pytest.mark.parametrize("path_type", [str, Path, PathLikeMock])
 @pytest.mark.parametrize("name", ["$GITPYTHON_TEST_SECRET", "${GITPYTHON_TEST_SECRET}", "%GITPYTHON_TEST_SECRET%"])

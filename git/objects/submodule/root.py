@@ -300,10 +300,9 @@ class RootModule(Submodule):
                                 # END handle check we found a remote
 
                                 if no_fetch:
-                                    # A new remote would have no cached refs. Preserve
-                                    # the existing refs and tracking configuration for
-                                    # offline updates instead of replacing the remote.
-                                    previous_remote.set_url(git.Git.polish_url(sm_url))
+                                    # Reuse the remote to preserve cached refs and tracking
+                                    # configuration, since we cannot fetch replacement refs.
+                                    previous_remote.set_url(git.Git.polish_url(sm_url, expand_user=False))
                                 else:
                                     branch, _ = sm._branch_for_update(to_latest_revision=to_latest_revision)
                                     assert nn not in [r.name for r in rmts]
@@ -386,9 +385,9 @@ class RootModule(Submodule):
                             # As the branch might not exist yet, fetch all remotes
                             # unless restricted to locally cached refs.
                             if not no_fetch:
-                                for remote in smmr:
-                                    remote.fetch(progress=progress)
-                                # END for each remote
+                                with smm.git.custom_environment(**sm._transport_env()):
+                                    for remote in smmr:
+                                        remote.fetch(progress=progress)
 
                             branch, _ = sm._branch_for_update(to_latest_revision=to_latest_revision)
                             if branch.name == ".":
