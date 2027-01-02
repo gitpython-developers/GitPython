@@ -6,7 +6,7 @@ export GIT_AUTHOR_DATE='2001-01-01T00:00:00 +0000'
 export GIT_COMMITTER_DATE="$GIT_AUTHOR_DATE"
 git() { command git -c protocol.file.allow=always "$@"; }
 case "$1" in
-    literal-name)
+    literal-name|literal-path)
         # MSYS can expand metacharacters in arguments from native Windows callers.
         # shellcheck disable=SC2016
         case "$2" in
@@ -16,10 +16,15 @@ case "$1" in
             percent) name='%GITPYTHON_TEST_SECRET%' ;;
             *) exit 1 ;;
         esac
+        path=module
+        if [ "$1" = literal-path ]; then
+            path=$name
+            name=module
+        fi
         git init -q -b master source
         git -C source commit --allow-empty -qm 'Initial commit'
         git init -q -b master parent
-        git -C parent submodule add --name "$name" "$PWD/source" module
+        git -C parent submodule add --name "$name" "$PWD/source" "$path"
         git -C parent commit -qm 'Add submodule'
         git clone -q parent clone
         ;;
