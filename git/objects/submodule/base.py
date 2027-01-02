@@ -410,7 +410,8 @@ class Submodule(IndexObject, TraversableIterableObj):
             Canonical name of the submodule.
 
         :param allow_unsafe_protocols:
-            Allow unsafe protocols to be used, like ``ext``.
+            Allow explicit remote helpers (``ext::``) and nonstandard URL schemes
+            (``custom://``). Enable only for trusted URLs and helpers.
 
         :param allow_unsafe_options:
             Allow unsafe options to be used, like ``--upload-pack``.
@@ -662,7 +663,8 @@ class Submodule(IndexObject, TraversableIterableObj):
             :meth:`Repo.clone <git.repo.base.Repo.clone>` for details.
 
         :param allow_unsafe_protocols:
-            Allow unsafe protocols to be used, like ``ext``.
+            Allow explicit remote helpers (``ext::``) and nonstandard URL schemes
+            (``custom://``). Enable only for trusted URLs and helpers.
 
         :param allow_unsafe_options:
             Allow unsafe options to be used, like ``--upload-pack``.
@@ -957,8 +959,9 @@ class Submodule(IndexObject, TraversableIterableObj):
             They only take effect with the `init` option.
 
         :param allow_unsafe_protocols:
-            Allow unsafe protocols to be used, like ``ext``. Clone and fetch also
-            preserve the caller's ``GIT_PROTOCOL_FROM_USER`` policy instead of
+            Allow explicit remote helpers (``ext::``) and nonstandard URL schemes
+            (``custom://``). Enable only for trusted URLs and helpers.
+            Clone and fetch also preserve the caller's ``GIT_PROTOCOL_FROM_USER`` policy instead of
             forcing it to ``0``. A ``user`` transport such as ``file`` is then
             accepted only when that environment policy permits it.
 

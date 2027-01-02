@@ -1707,7 +1707,8 @@ class Repo:
                 ]
 
         :param allow_unsafe_protocols:
-            Allow unsafe protocols to be used, like ``ext``.
+            Allow explicit remote helpers (``ext::``) and nonstandard URL schemes
+            (``custom://``). Enable only for trusted URLs and helpers.
 
         :param allow_unsafe_options:
             Allow unsafe options to be used, like ``--upload-pack``.
@@ -1770,7 +1771,8 @@ class Repo:
             See the :meth:`clone` method.
 
         :param allow_unsafe_protocols:
-            Allow unsafe protocols to be used, like ``ext``.
+            Allow explicit remote helpers (``ext::``) and nonstandard URL schemes
+            (``custom://``). Enable only for trusted URLs and helpers.
 
         :param allow_unsafe_options:
             Allow unsafe options to be used, like ``--upload-pack``.
@@ -1830,7 +1832,8 @@ class Repo:
             archive format commands. Otherwise only Git's built-in formats are used.
 
         :param allow_unsafe_protocols:
-            Allow unsafe protocols to be used in ``remote``, like ``ext``.
+            Allow explicit remote helpers (``ext::``) and nonstandard URL schemes
+            (``custom://``) in ``remote``. Enable only for trusted URLs and helpers.
 
         :raise git.exc.GitCommandError:
             If something went wrong.

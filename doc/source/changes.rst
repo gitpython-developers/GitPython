@@ -28,6 +28,13 @@ Git executable and safety
 * Git **2.52 or newer** is required for library-managed operations. Older versions
   raise ``UnsupportedOperation`` before repository mutation; there is no Python
   implementation fallback. ``GIT_PYTHON_GIT_EXECUTABLE`` still selects Git.
+* **Third-party remote helpers now require explicit opt-in.** GitPython raises
+  ``UnsafeProtocolError`` for nonstandard URLs such as ``custom://host/repo``,
+  just as it does for explicit helpers such as ``custom::address``. Both forms
+  can cause Git to run an installed helper. If you trust both the URL and the
+  helper, pass ``allow_unsafe_protocols=True`` to the affected call. Git's own
+  protocol policy still applies. Scheme names are case-sensitive: use
+  ``https://`` rather than ``HTTPS://`` for standard HTTPS URLs.
 * Every managed command uses argument sequences without a shell. Existing unsafe
   option/protocol checks remain, and operands and stdin records receive additional
   validation. NUL-delimited ``cat-file`` requests prevent newline injection.

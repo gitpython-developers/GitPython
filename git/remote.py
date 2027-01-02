@@ -639,7 +639,8 @@ class Remote(LazyMixin, IterableObj):
             When set, replaces this URL with `new_url` for the remote.
 
         :param allow_unsafe_protocols:
-            Allow unsafe protocols to be used, like ``ext``.
+            Allow explicit remote helpers (``ext::``) and nonstandard URL schemes
+            (``custom://``). Enable only for trusted URLs and helpers.
 
         :return:
             self
@@ -668,7 +669,8 @@ class Remote(LazyMixin, IterableObj):
             String being the URL to add as an extra remote URL.
 
         :param allow_unsafe_protocols:
-            Allow unsafe protocols to be used, like ``ext``.
+            Allow explicit remote helpers (``ext::``) and nonstandard URL schemes
+            (``custom://``). Enable only for trusted URLs and helpers.
 
         :return:
             self
@@ -776,7 +778,8 @@ class Remote(LazyMixin, IterableObj):
             URL which corresponds to the remote's name.
 
         :param allow_unsafe_protocols:
-            Allow unsafe protocols to be used, like ``ext``.
+            Allow explicit remote helpers (``ext::``) and nonstandard URL schemes
+            (``custom://``). Enable only for trusted URLs and helpers.
 
         :param kwargs:
             Additional arguments to be passed to the ``git remote add`` command.
@@ -1060,7 +1063,8 @@ class Remote(LazyMixin, IterableObj):
             should be killed. It is set to ``None`` by default.
 
         :param allow_unsafe_protocols:
-            Allow unsafe protocols to be used, like ``ext``.
+            Allow explicit remote helpers (``ext::``) and nonstandard URL schemes
+            (``custom://``). Enable only for trusted URLs and helpers.
 
         :param allow_unsafe_options:
             Allow unsafe options to be used, like ``--upload-pack``.
@@ -1134,7 +1138,8 @@ class Remote(LazyMixin, IterableObj):
             See :meth:`fetch` method.
 
         :param allow_unsafe_protocols:
-            Allow unsafe protocols to be used, like ``ext``.
+            Allow explicit remote helpers (``ext::``) and nonstandard URL schemes
+            (``custom://``). Enable only for trusted URLs and helpers.
 
         :param allow_unsafe_options:
             Allow unsafe options to be used, like ``--upload-pack``.
@@ -1215,7 +1220,8 @@ class Remote(LazyMixin, IterableObj):
             should be killed. It is set to ``None`` by default.
 
         :param allow_unsafe_protocols:
-            Allow unsafe protocols to be used, like ``ext``.
+            Allow explicit remote helpers (``ext::``) and nonstandard URL schemes
+            (``custom://``). Enable only for trusted URLs and helpers.
 
         :param allow_unsafe_options:
             Allow unsafe options to be used, like ``--receive-pack``.

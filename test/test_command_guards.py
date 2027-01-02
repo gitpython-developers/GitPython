@@ -103,12 +103,17 @@ def test_git_command_opt_in_applies_to_one_call():
         (("ext::",), {}),
         (("custom::address",), {}),
         (("1custom+v2.test-name::address",), {}),
+        (("https::address",), {}),
+        (("1custom+v2.test-name://example.invalid/repo.git",), {}),
+        (("HTTPS://example.invalid/repo.git",), {}),
+        (("fd://",), {}),
         (("::address",), {}),
         (("custom::\naddress",), {}),
         ((["--refs", ("ext::helper",)],), {}),
         ((None, "--", "ext::helper", "HEAD"), {}),
         ((Path("ext::helper"),), {}),
         ((), {"q": "ext::helper"}),
+        ((), {"q": "custom://example.invalid/repo.git"}),
         ((), {"h": ["ext::helper"]}),
         ((), {"-": "ext::helper"}),
         ((), {"o": [True, "ext::helper"]}),
@@ -123,7 +128,7 @@ def test_ls_remote_rejects_unsafe_protocols(args, kwargs, allow_unsafe_options):
 
 
 @pytest.mark.parametrize("through_repo", (False, True))
-@pytest.mark.parametrize("remote", ("ext::helper", "ext://helper"))
+@pytest.mark.parametrize("remote", ("ext::helper", "ext://helper", "custom://example.invalid/repo.git"))
 def test_ls_remote_protocol_guard_at_both_entry_points(tmp_path, through_repo, remote):
     with fixture_repo("command-guards.sh", "empty", write=False) as repo:
         command = repo.git if through_repo else Git()
@@ -151,8 +156,18 @@ def test_ls_remote_protocol_guard_at_both_entry_points(tmp_path, through_repo, r
         ((), {}),
         ((None,), {}),
         (("origin", "HEAD"), {"h": True}),
+        (("http://example.com/repo.git",), {}),
         (("https://example.com/repo.git",), {}),
+        (("ftp://example.com/repo.git",), {}),
+        (("ftps://example.com/repo.git",), {}),
+        (("git://example.com/repo.git",), {}),
+        (("git+ssh://example.com/repo.git",), {}),
+        (("ssh+git://example.com/repo.git",), {}),
+        (("file:///repo.git",), {}),
+        (("rsync://example.com/repo.git",), {}),
         (("git@example.com:repo.git",), {}),
+        (("C:/repo.git",), {}),
+        ((r"C:\repo.git",), {}),
         (("origin",), {"o": "key=value"}),
         (("origin",), {"server_option": "key::value"}),
     ],

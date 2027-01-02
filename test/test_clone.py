@@ -495,12 +495,12 @@ class TestClone(TestBase):
         assert cloned.remotes.origin.url == Git.polish_url(str(url))
 
     def test_clone_from_checks_polished_url_for_unsafe_protocol(self):
-        with mock.patch.object(Git, "polish_url", return_value="ext::command"):
-            with mock.patch.object(Git, "_call_process") as call_process:
-                with self.assertRaises(UnsafeProtocolError):
-                    Repo.clone_from("$GITPYTHON_TEST_URL", "unused")
-
-        call_process.assert_not_called()
+        for url in ("ext::command", "custom://example.invalid/repo.git"):
+            with self.subTest(url=url), mock.patch.object(Git, "polish_url", return_value=url):
+                with mock.patch.object(Git, "_call_process_safe") as call_process:
+                    with self.assertRaises(UnsafeProtocolError):
+                        Repo.clone_from("$GITPYTHON_TEST_URL", "unused")
+                    call_process.assert_not_called()
 
     def test_polish_url_does_not_expand_environment_variables_for_cygwin(self):
         urls = ["$GITPYTHON_TEST_SECRET/repo", "user@example.com:$GITPYTHON_TEST_SECRET/repo"]
