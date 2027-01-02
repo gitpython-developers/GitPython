@@ -1331,6 +1331,7 @@ class Git:
             key, separator, value = setting.partition("=")
             if not separator or (
                 key.lower() not in ("i18n.commitencoding", "diff.mnemonicprefix", "fetch.output", "core.abbrev")
+                and not (method == "diff" and key.lower() == "core.splitindex" and value == "false")
                 and not (key in ("core.protectHFS", "core.protectNTFS") and value == "true")
                 and not (key == "protocol.file.allow" and value in ("always", "never", "user"))
                 and not (key in ("tar.tgz.command", "tar.tar.gz.command") and value == "git archive gzip")

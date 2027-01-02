@@ -103,7 +103,18 @@ dirty)
     printf original > repo/doc/tracked
     git -C repo add .
     git -C repo commit -qm initial
-    if test "$2" != clean; then printf junk >> repo/git/util.py; fi
+    case "$2" in
+    racy)
+        git -C repo config core.trustctime false
+        git -C repo config diff.autoRefreshIndex true
+        ;;
+    split)
+        git -C repo config core.splitIndex true
+        git -C repo update-index --split-index
+        ;;
+    clean) ;;
+    *) printf junk >> repo/git/util.py ;;
+    esac
     if test "$2" = index || test "$2" = untracked; then git -C repo add git/util.py; fi
     if test "$2" = untracked; then printf junk > repo/doc/no-such-file.txt; fi
     ;;

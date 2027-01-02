@@ -43,6 +43,8 @@ def repo(request):
         "native_history_and_references",
         "native_refedit_message_is_verbatim",
         "reflog_message_cleanup_uses_cli_before_mutation",
+        "status_content_conversion",
+        "status_tree_attributes_use_git",
     }
     # Worktree administrative files contain absolute paths; this mutation test needs its final location.
     execute = scenario == "hooks_retain_cli_even_when_missing"
@@ -70,11 +72,11 @@ def test_reftable_head_reports_unsupported_storage(repo):
         assert reftable.ref_format == "reftable"
 
 
-def test_native_head_does_not_validate_repository_extensions(repo):
+def test_native_open_rejects_unknown_repository_extensions(repo):
     path = Path(repo.working_dir).parent / "unknown" / ".git"
     options = gix.OpenOptions().open_path_as_is(True).bail_if_untrusted(True).strict_config(True)
-    assert gix.open_opts(path, options).head().is_unborn()
-    # Git's format query also validates extensions; HEAD alone cannot replace it.
+    with pytest.raises(gix.Error, match="Unsupported repository extension"):
+        gix.open_opts(path, options)
     with pytest.raises(InvalidGitRepositoryError):
         Repo(path)
 
@@ -749,6 +751,62 @@ def test_native_status_and_ignore_match_cli_without_writing_index(repo, untracke
         assert untracked == repo.untracked_files
         assert ignored == repo.ignored(*paths)
         assert dirty == [repo.is_dirty(**option) for option in options]
+
+
+@pytest.mark.parametrize(
+    "config_variant", ["bare-no-stat", "bare", "true", "input", "INPUT", "attributes", "ident", "encoding"]
+)
+def test_status_content_conversion(repo, config_variant):
+    outcome = "native" if config_variant == "bare-no-stat" else "CLI: worktree content conversion (GIX-47)"
+    key = ("Repo.is_dirty", outcome)
+    before = _backend.statistics()
+    index_path = Path(repo.index.path)
+    index_before = index_path.read_bytes()
+    assert not repo.is_dirty()
+    assert _backend.statistics().get(key, 0) == before.get(key, 0) + 1
+    assert index_path.read_bytes() == index_before
+    with patch.object(_backend, "gix", None):
+        assert not repo.is_dirty()
+    assert index_path.read_bytes() == index_before
+
+    Path(repo.working_dir, "file").write_bytes(b"edited\n")
+    assert repo.is_dirty(index=False)
+    with patch.object(_backend, "gix", None):
+        assert repo.is_dirty(index=False)
+    assert index_path.read_bytes() == index_before
+
+
+@pytest.mark.parametrize("config_variant", ["config", "environment"])
+def test_status_tree_attributes_use_git(repo, config_variant, monkeypatch):
+    if config_variant == "environment":
+        monkeypatch.setenv("GIT_ATTR_SOURCE", "refs/tags/attributes")
+    key = ("Repo.is_dirty", "CLI: tree-sourced status attributes (GIX-48)")
+    before = _backend.statistics().get(key, 0)
+    assert not repo.is_dirty(index=False, path="file")
+    assert _backend.statistics().get(key, 0) == before + 1
+    with patch.object(_backend, "gix", None):
+        assert not repo.is_dirty(index=False, path="file")
+
+    Path(repo.working_dir, "file").write_bytes(b"edited\n")
+    repo.git.add("--", "file")
+    options = {"working_tree": False, "path": ":(attr:text)file"}
+    with patch.object(_backend, "gix", None):
+        assert repo.is_dirty(**options)
+    assert repo.is_dirty(**options)
+    assert _backend.statistics().get(key, 0) == before + 2
+
+
+@pytest.mark.parametrize("object_format", ["sha1", "sha256"])
+def test_status_with_empty_index_override_uses_git(object_format):
+    with fixture_repo(
+        "gix-backend.sh", "native_status_and_ignore_match_cli_without_writing_index", object_format, "untracked file"
+    ) as repo:
+        assert repo.is_dirty(index=False)
+        before = _backend.statistics()
+        key = ("Repo.is_dirty", "CLI: empty index override (GIX-3)")
+        with repo.git.custom_environment(GIT_INDEX_FILE=""):
+            assert not repo.is_dirty(index=False)
+        assert _backend.statistics().get(key, 0) == before.get(key, 0) + 1
 
 
 def test_native_status_tracks_submodule_dirtiness(repo):

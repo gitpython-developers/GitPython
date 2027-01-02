@@ -1174,6 +1174,22 @@ class TestIndex(TestBase):
                 with pytest.raises(ValueError, match="regular file"):
                     repo.index.add(["fifo"], write=False)
 
+    @pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="FIFOs unavailable")
+    def test_index_snapshot_does_not_open_fifo(self):
+        # Copying a FIFO would require opening it.
+        with fixture_repo("index.sh", "fifo-index", write=True, execute=True) as repo:
+            index = repo.index
+            real_open = open
+
+            def open_regular_files(path, *args, **kwargs):
+                assert path != index.path, "must not open the index FIFO"
+                return real_open(path, *args, **kwargs)
+
+            with mock.patch("builtins.open", side_effect=open_regular_files):
+                with pytest.raises(OSError, match="regular file"), index._materialized_index(create_empty=False):
+                    pytest.fail("must not snapshot the index FIFO")
+                assert index.remove(["missing"], ignore_unmatch=True, write=False) == []
+
     def test__to_relative_path_at_root(self):
         root = osp.abspath(os.sep)
 

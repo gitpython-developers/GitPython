@@ -15,7 +15,7 @@ case "$scenario" in
 reftable_head_reports_unsupported_storage)
     git init -q --object-format="$hash" --ref-format=reftable reftable
     ;;
-native_head_does_not_validate_repository_extensions)
+native_open_rejects_unknown_repository_extensions)
     git init -q --object-format="$hash" unknown
     git -C unknown config core.repositoryFormatVersion 1
     git -C unknown config extensions.unknown true
@@ -143,6 +143,7 @@ native_raw_diff_matches_cli)
     ;;
 native_status_and_ignore_match_cli_without_writing_index)
     cd repo
+    git config core.autocrlf false
     printf '*.log\nignored/\n' > .gitignore
     printf 'tracked even though ignored\n' > tracked.log
     git add .gitignore
@@ -153,6 +154,51 @@ native_status_and_ignore_match_cli_without_writing_index)
     printf untracked > "$extra"
     printf changed > tracked.log
     git init -q nested
+    ;;
+status_content_conversion)
+    cd repo
+    git config core.autocrlf false
+    git config diff.autoRefreshIndex true
+    original=line
+    rewrite='line\r'
+    case "$extra" in
+    attributes) printf 'file text eol=lf\n' > .gitattributes ;;
+    ident)
+        printf 'file ident\n' > .gitattributes
+        original="\$Id\$"
+        rewrite="\$Id: expanded \$"
+        ;;
+    encoding)
+        printf 'file working-tree-encoding=ISO-2022-JP\n' > .gitattributes
+        rewrite='\033(Bline'
+        ;;
+    esac
+    printf '%s\n' "$original" > file
+    git add .
+    git commit -qm initial
+    if test "$extra" = bare-no-stat; then
+        oid=$(git rev-parse :file)
+        git update-index --force-remove file
+        git update-index --add --cacheinfo "100644,$oid,file"
+    fi
+    case "$extra" in
+    attributes|ident|encoding) ;;
+    bare*) printf '\n[core]\n\tautocrlf\n' >> .git/config ;;
+    *) git config core.autocrlf "$extra" ;;
+    esac
+    printf '%b\n' "$rewrite" > file
+    ;;
+status_tree_attributes_use_git)
+    cd repo
+    git config core.autocrlf false
+    printf 'line\n' > file
+    git add file
+    git commit -qm initial
+    blob=$(printf 'file text eol=lf\n' | git hash-object -w --stdin)
+    tree=$(printf '100644 blob %s\t.gitattributes\n' "$blob" | git mktree)
+    git tag attributes "$tree"
+    if test "$extra" = config; then git config attr.tree refs/tags/attributes; fi
+    printf 'line\r\n' > file
     ;;
 native_status_tracks_submodule_dirtiness)
     git init -q --object-format="$hash" source

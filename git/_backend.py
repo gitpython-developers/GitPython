@@ -317,8 +317,7 @@ def _rev_parse(repo: Any, args: List[str], kwargs: Dict[str, Any]) -> bytes:
     if args == ["--show-object-format"]:
         return str(repo.object_hash()).encode("ascii") + b"\n"
     if args == ["--show-ref-format"]:
-        # Config identifies reftable and HEAD reports it as unsupported, but
-        # neither validates unknown repository extensions as Git's query does.
+        # Keep Git's format validation and diagnostics across storage backends.
         raise _Unsupported("reference storage format query (GIX-1)")
     if args == ["--show-toplevel"] and repo.workdir() is not None:
         return os.fsencode(to_native_path_linux(os.path.abspath(repo.workdir()))) + b"\n"
@@ -548,9 +547,19 @@ def is_dirty(command: Any, index: bool, working_tree: bool, untracked: bool, sub
         patterns = [os.fspath(path)] if path else []
         if any("\0" in pattern for pattern in patterns):
             raise _Unsupported("invalid pathspec")
+        # Attribute predicates can appear in long-form pathspec magic.
+        needs_attributes = working_tree or (index and any(pattern.startswith(":(") for pattern in patterns))
+        config = repo.config_snapshot() if needs_attributes else None
+        if config is not None and (
+            config.string("attr.tree") is not None
+            or config.boolean("attr.tree") is not None
+            or command.environment().get("GIT_ATTR_SOURCE", os.environ.get("GIT_ATTR_SOURCE")) is not None
+        ):
+            raise _Unsupported("tree-sourced status attributes (GIX-48)")
+        worktree_index = _index(repo, {"env": command.environment()})
         status = (
             repo.status()
-            .index(_index(repo, {"env": command.environment()}))
+            .index(worktree_index)
             .untracked_files("files" if untracked else "none")
             .tree_index_track_renames(None)
             .index_worktree_rewrites(None)
@@ -570,13 +579,29 @@ def is_dirty(command: Any, index: bool, working_tree: bool, untracked: bool, sub
                     if untracked and details["entry"]["status"] == "Untracked":
                         dirty = True
                         break
-                elif working_tree:
+                elif working_tree and config is not None:
                     change = details.get("status", {})
                     if (
                         change.get("change") == "SubmoduleModification"
                         and not change["status"].state["superproject_configuration"]
                     ):
                         raise _Unsupported("embedded repository diff policy (GIX-40)")
+                    if change.get("content_changed"):
+                        if (
+                            config.boolean("core.autocrlf")
+                            or (config.string("core.autocrlf") or b"").lower() == b"input"
+                        ):
+                            raise _Unsupported("worktree content conversion (GIX-47)")
+                        if not hasattr(repo, "attributes_only"):
+                            raise _Unsupported("status attributes feature disabled")
+                        attributes = repo.attributes_only(worktree_index)
+                        matches = attributes.selected_attribute_matches(
+                            ["text", "eol", "crlf", "ident", "working-tree-encoding"]
+                        )
+                        attributes.at_entry(item.location()).matching_attributes(matches)
+                        with matches.iter_selected() as selected:
+                            if any(match.state in ("set", "value") for match in selected):
+                                raise _Unsupported("worktree content conversion (GIX-47)")
                     dirty = True
                     break
     except _Unsupported as exc:
@@ -803,6 +828,8 @@ def _index(repo: Any, kwargs: Dict[str, Any]) -> Any:
     if not hasattr(repo, "index_or_empty"):
         raise _Unsupported("index feature disabled")
     path = kwargs.get("env", {}).get("GIT_INDEX_FILE", os.environ.get("GIT_INDEX_FILE"))
+    if path == "":
+        raise _Unsupported("empty index override (GIX-3)")
     if path and not os.path.isabs(path):
         raise _Unsupported("relative index path")
     if path and os.path.abspath(path) != os.path.abspath(repo.index_path()):

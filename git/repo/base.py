@@ -7,6 +7,7 @@ from __future__ import annotations
 
 __all__ = ["Repo"]
 
+from contextlib import ExitStack
 from io import BytesIO
 import logging
 import os
@@ -1095,16 +1096,44 @@ class Repo:
             if self.git._call_process_safe("diff", "--cached", *default_args):
                 return True
         # END index handling
-        if working_tree:
-            # diff index against working tree.
-            if self.git._call_process_safe("diff", *default_args):
-                return True
+        if working_tree and self._worktree_is_dirty(default_args):
+            return True
         # END working tree handling
         if untracked_files:
             if len(self._get_untracked_files(path, ignore_submodules=not submodules)):
                 return True
         # END untracked files
         return False
+
+    def _worktree_is_dirty(self, args: Sequence[str]) -> bool:
+        git = self.git
+        if git._git_options or git._persistent_git_options:
+            return bool(git._call_process_safe("diff", *args))
+
+        directory = git.working_dir or os.getcwd()
+        index_path = osp.join(directory, git._call_process_safe("rev_parse", "--git-path", "index"))
+        # Released Git can refresh the index even with --no-optional-locks.
+        with ExitStack() as stack:
+            try:
+                if git.environment().get("GIT_INDEX_FILE", os.environ.get("GIT_INDEX_FILE")) is not None:
+                    default_path = osp.join(
+                        directory,
+                        git._call_process_safe("rev_parse", "--git-path", "index", env={"GIT_INDEX_FILE": None}),
+                    )
+                    # Git can look for a shared index beside the original path.
+                    if not (
+                        osp.samefile(osp.dirname(index_path), osp.dirname(default_path))
+                        and osp.samefile(index_path, default_path)
+                    ):
+                        return bool(git._call_process_safe("diff", *args))
+                snapshot = stack.enter_context(IndexFile(self, index_path)._materialized_index(create_empty=False))
+            except OSError:
+                return bool(git._call_process_safe("diff", *args))
+            return bool(
+                git._call_process_safe(
+                    "diff", *args, env={"GIT_INDEX_FILE": snapshot}, _config=("core.splitIndex=false",)
+                )
+            )
 
     @property
     def untracked_files(self) -> List[str]:
