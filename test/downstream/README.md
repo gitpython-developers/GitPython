@@ -59,6 +59,15 @@ and test-only dependencies are excluded. Downloads are not unique installations.
 The runner automates the original selections. The linked audit broadens MLflow
 with `tests/projects/test_utils.py` and DataHub with its ODCS Git sourcing test.
 
+GitHub Actions runs each profile with both backends as a non-blocking consumer
+check. Consumer jobs run without access to GitHub Actions caches. Each failed
+consumer posts a warning and job summary. A read-only job summarizes failures
+and timeouts on all PRs, including forks and Dependabot PRs. A separate
+publisher attaches a `Consumer compatibility` check to the commit tested by
+Actions. It reports a neutral conclusion with links to failed or incomplete
+jobs. On same-repository PRs other than Dependabot's, the publisher opens one
+file-level review thread on failure and updates that thread on later runs.
+
 Source: [top-pypi-packages](https://hugovk.github.io/top-pypi-packages/top-pypi-packages.min.json),
 snapshot updated **2026-10-01 12:40:51 UTC**. Its
 [ClickHouse query](https://github.com/hugovk/top-pypi-packages/blob/main/clickhouse.py)
