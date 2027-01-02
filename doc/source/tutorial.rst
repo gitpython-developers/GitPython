@@ -562,7 +562,6 @@ Using environment variables, you can further adjust the behaviour of the git com
 
  * If set to non-0, all executed git commands will be shown as they happen
  * If set to *full*, the executed git command _and_ its entire output on stdout and stderr will be shown as they happen
- * Credentials in URLs and in HTTP *Authorization* extra headers are replaced with ``*****``. Other sensitive output is shown as is, so treat the output of *full* as confidential
 
  **NOTE**: All logging is outputted using a Python logger, so make sure your program is configured to show INFO-level messages.  If this is not the case, try adding the following to your program::
 
