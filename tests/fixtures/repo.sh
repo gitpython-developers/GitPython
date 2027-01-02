@@ -14,6 +14,12 @@ prefers-dotgit)
     printf '.git\n' > linked-worktree/commondir
     mkdir bare/objects bare/refs
     ;;
+canonical-git-dir)
+    gix_testtools_require_symlinks
+    git init -q --bare repo.git
+    git init -q --bare repo.git/.git
+    ln -s repo.git alias
+    ;;
 explicit-git-dir)
     git init -q --bare repo.git
     git init -q --bare repo.git/.git

@@ -162,7 +162,10 @@ def _canonical_repository(repo: Any) -> Any:
     """Have Gix resolve repository metadata again from a canonical input path."""
     path = os.fspath(repo.git_dir())
     canonical = os.path.realpath(path)
-    return gix.open_opts(canonical, repo.open_options()) if path != canonical else repo
+    if path == canonical:
+        return repo
+    # Gix consumes open_path_as_is on each open; this is already a Git directory.
+    return gix.open_opts(canonical, repo.open_options().open_path_as_is(True))
 
 
 def _check_revision_grammar(ref: str) -> None:

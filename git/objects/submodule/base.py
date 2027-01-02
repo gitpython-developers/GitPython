@@ -472,7 +472,7 @@ class Submodule(IndexObject, TraversableIterableObj):
                 raise
             clone.close()
             cls._connect_module(module_checkout_path, module_abspath)
-            clone = git.Repo(module_checkout_path)
+            clone = git.Repo(module_checkout_path, _open_mode=git.Repo._OpenMode.WORKTREE)
 
         return clone
 
@@ -821,7 +821,7 @@ class Submodule(IndexObject, TraversableIterableObj):
                 raise OSError("Retained submodule checkout must be empty before reconnection")
             os.makedirs(checkout_path, exist_ok=True)
             cls._connect_module(checkout_path, metadata_path)
-            mrepo = git.Repo(checkout_path)
+            mrepo = git.Repo(checkout_path, _open_mode=git.Repo._OpenMode.WORKTREE)
         else:
             # Clone new repo.
             kwargs: Dict[str, Union[bool, int, str, Sequence[TBD]]] = {"n": no_checkout}
@@ -1074,7 +1074,7 @@ class Submodule(IndexObject, TraversableIterableObj):
                             )
                         os.makedirs(checkout_module_abspath, exist_ok=True)
                         self._connect_module(checkout_module_abspath, module_abspath)
-                        mrepo = git.Repo(checkout_module_abspath)
+                        mrepo = git.Repo(checkout_module_abspath, _open_mode=git.Repo._OpenMode.WORKTREE)
                         mrepo.head.reset(mrepo.head.commit, index=True, working_tree=True)
                         if not no_fetch:
                             fetch_remotes(mrepo)
@@ -1757,7 +1757,11 @@ class Submodule(IndexObject, TraversableIterableObj):
         self._module_abspath(self.repo, self.path, self.name)
         try:
             # Keep core.worktree from redirecting writes past the validated checkout.
-            repo = git.Repo(module_checkout_abspath, _env={"GIT_WORK_TREE": os.fspath(module_checkout_abspath)})
+            repo = git.Repo(
+                module_checkout_abspath,
+                _open_mode=git.Repo._OpenMode.WORKTREE,
+                _env={"GIT_WORK_TREE": os.fspath(module_checkout_abspath)},
+            )
             if repo != self.repo:
                 return repo
             # END handle repo uninitialized
