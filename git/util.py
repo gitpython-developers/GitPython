@@ -825,8 +825,8 @@ class RemoteProgress:
         self._line_was_progress = True
         self.update(
             op_code,
-            cur_count and float(cur_count),
-            max_count and float(max_count),
+            float(cur_count),
+            float(max_count) if max_count else None,
             message,
         )
         return None
