@@ -320,6 +320,18 @@ def test_native_metadata_paths_match_git_in_each_worktree(repo):
         assert Path(linked.git_dir, "modules") != Path(repo.common_dir, "modules")
 
 
+def test_canonical_reopen_preserves_explicit_git_dir():
+    root = read_only_fixture("repo.sh", "canonical-git-dir")
+    if not gix.testtools.fixture_has_symlinks(root):
+        pytest.skip("fixture filesystem cannot create symlinks")
+    alias = root / "alias"
+    native = gix.open_opts(alias, gix.OpenOptions().open_path_as_is(True))
+    args = ["--path-format=absolute", "--git-path", "modules"]
+    with patch.object(_backend, "gix", None):
+        expected = Git(root).rev_parse(*args, env={"GIT_DIR": str(alias)})
+    assert os.fsdecode(_backend._rev_parse(native, args, {})).rstrip("\n") == expected
+
+
 def test_metadata_symlinks_retain_git_canonicalization(repo):
     for name in ("modules", "COMMIT_EDITMSG"):
         query = ("rev_parse", "--path-format=absolute", "--git-path", name)
